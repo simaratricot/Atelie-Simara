@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v127 · 2026-11-28 hoje-na-abertura";
+const APP_BUILD = "v128 · 2026-11-29 hoje-abre-compromisso";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5780,6 +5780,15 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   const [dia,setDia]=useState(hjLocal());
   const [novo,setNovo]=useState({amanha:"",lembrar:""});
   const ehHoje=dia===hjLocal();
+  const [ed,setEd]=useState(null);
+  const salvarEd=()=>{
+    if(!String(ed.desc||"").trim()){alert("Informe a descrição.");return;}
+    const orig=compromissos.find(x=>x.id===ed.id)||{};
+    const mudouHorario=ed.data!==orig.data||ed.hora!==orig.hora||String(ed.duracao||"")!==String(orig.duracao||"");
+    if(mudouHorario&&ed.status!=="Cancelado"&&ed.status!=="Concluído"&&!jnPerguntar({...ed},ed.id))return;
+    setCompromissos(prev=>prev.map(x=>x.id===ed.id?{...x,desc:ed.desc,data:ed.data,hora:ed.hora||"",duracao:ed.duracao?Number(ed.duracao):undefined,prioridade:ed.prioridade,status:ed.status}:x));
+    setEd(null);showSavedGlobal("Compromisso atualizado!");
+  };
   const nd=(notasDia&&notasDia[dia])||{};
   const amanha=nd.amanha||[],lembrar=nd.lembrar||[],anot=nd.anot||"";
   const setNd=(fn)=>setNotasDia(prev=>{const p=prev||{};return{...p,[dia]:fn(p[dia]||{})};});
@@ -5796,10 +5805,10 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   const r=jnResumoDia(jornada,compromissos,dia);
   const dtxt=new Date(dia+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"});
   const Linha=({c,mostrarData})=>(
-    <label style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",borderBottom:`1px dashed ${C.areia}`,cursor:"pointer"}}>
-      <input type="checkbox" checked={c.status==="Concluído"} onChange={()=>tog(c)} style={{marginTop:3}}/>
-      <span style={{fontSize:13,color:C.cafe,textDecoration:c.status==="Concluído"?"line-through":"none",opacity:c.status==="Concluído"?0.55:1}}>{mostrarData&&<b style={{color:C.vermelho}}>{fmtDate(c.data)} · </b>}{c.hora&&<b>{c.hora} </b>}{c.desc}</span>
-    </label>);
+    <div style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",borderBottom:`1px dashed ${C.areia}`}}>
+      <input type="checkbox" checked={c.status==="Concluído"} onChange={()=>tog(c)} style={{marginTop:3,cursor:"pointer"}} title="Marcar como concluído"/>
+      <span onClick={()=>setEd({id:c.id,desc:c.desc,data:c.data,hora:c.hora||"",duracao:c.duracao||"",prioridade:c.prioridade||"Normal",status:c.status||"Pendente"})} title="Abrir compromisso (reagendar, cancelar, concluir...)" style={{flex:1,cursor:"pointer",fontSize:13,color:C.cafe,textDecoration:c.status==="Concluído"?"line-through":"none",opacity:c.status==="Concluído"?0.55:1}}>{mostrarData&&<b style={{color:C.vermelho}}>{fmtDate(c.data)} · </b>}{c.hora&&<b>{c.hora} </b>}{c.desc}</span>
+    </div>);
   const Bloco=({titulo,cor,children})=>(<div style={{background:cor,borderRadius:8,padding:"10px 12px",marginBottom:10}}><div style={{fontSize:11,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.cafe,marginBottom:6}}>{titulo}</div>{children}</div>);
   const Lista=({k,itens,ph})=>(<>
     {itens.map(i=>(<div key={i.id} style={{display:"flex",gap:8,alignItems:"center",padding:"3px 0"}}>
@@ -5844,6 +5853,21 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
         <Bloco titulo="📝 Anotações" cor={C.linho}><textarea value={anot} onChange={e=>setNd(d=>({...d,anot:e.target.value}))} rows={6} placeholder="Escreva livremente..." style={{width:"100%",boxSizing:"border-box",padding:8,border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,background:C.branco,resize:"vertical"}}/></Bloco>
       </div>
     </div>
+    {ed&&<Modal title="📌 Compromisso" onClose={()=>setEd(null)}>
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <Inp label="Descrição" value={ed.desc} onChange={v=>setEd(f=>({...f,desc:v}))}/>
+        <Sel label="Status (concluir, adiar ou cancelar)" value={ed.status} onChange={v=>setEd(f=>({...f,status:v}))} options={STATUS_COMP}/>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          <Inp label="Data (para reagendar)" type="date" value={ed.data} onChange={v=>setEd(f=>({...f,data:v}))}/>
+          <Inp label="Horário" type="time" value={ed.hora} onChange={v=>setEd(f=>({...f,hora:v}))}/>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          <Inp label="Duração (min)" type="number" value={ed.duracao} onChange={v=>setEd(f=>({...f,duracao:v}))}/>
+          <Sel label="Prioridade" value={ed.prioridade} onChange={v=>setEd(f=>({...f,prioridade:v}))} options={PRIORIDADES}/>
+        </div>
+      </div>
+      <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn><Btn onClick={salvarEd}>💾 Salvar</Btn></div>
+    </Modal>}
   </div>);
 };
 
