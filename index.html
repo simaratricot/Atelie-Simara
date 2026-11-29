@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v115 · 2026-11-17 ata-de-reuniao";
+const APP_BUILD = "v127 · 2026-11-28 hoje-na-abertura";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -211,6 +211,9 @@ const ORIGENS = ["Instagram","WhatsApp","Facebook","Google","Site/Loja Online","
 const CLIENTE_SEGMENTOS = ["Artesanato","Consultoria","Obras","Outros"];
 const CLIENTE_SEGMENTOS_COR = {"Artesanato":{bg:"#F3E3DD",color:"#A6553C"},"Consultoria":{bg:"#EFE7DA",color:"#8A6D1F"},"Obras":{bg:"#EAE3DD",color:"#6B4530"},"Outros":{bg:"#E4EEE6",color:"#2E6B5E"}};
 // valor "de verdade" de um lançamento: se já foi pago, é o valor efetivamente pago (pode ter juros/desconto); se não, o valor original
+// Competência = mês em que o gasto/venda aconteceu (independe de quando paga/recebe).
+// Lançamentos antigos (sem o campo) usam o mês da data do lançamento.
+const mesCompetenciaDe = (f) => String(f.mesCompetencia || f.dataLancamento || f.date || f.dataVencimento || "").slice(0,7);
 const vef = (f) => (f.pago&&Number(f.valorPago)>0)?Number(f.valorPago):Number(f.value||0);
 const CENTROS_FRENTES = ["Artesanato","Consultoria","Obras","Pessoal"]; // um centro de custo por frente, preenchido automático pela origem
 const CENTROS = [...CENTROS_FRENTES,"Suprimentos","Marketing","Investimentos","Rendimentos","Despesas","Vendas"];
@@ -628,7 +631,7 @@ let _setSemNuvemGlobal = null;
 // Cópia de segurança diária: antes da 1ª gravação do dia de cada lista importante, guarda o
 // que está na nuvem em "atelie_backups" (1 cópia por chave por dia).
 const _backupFeito = {};
-const CHAVES_BACKUP = new Set(["finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao"]);
+const CHAVES_BACKUP = new Set(["finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia"]);
 const _backupNuvem = async (key) => {
   if (!CHAVES_BACKUP.has(key)) return;
   const dia = new Date().toISOString().split("T")[0];
@@ -1238,8 +1241,14 @@ const NAV = [
   {k:"cad_prod",i:"🧮",l:"Produção e precificação"},
   {k:"cad_pag",i:"💳",l:"Formas de pagamento"},
   {k:"orcamento",i:"✦",l:"Calculadora"},
+  {k:"hoje",i:"☀️",l:"Hoje"},
   {k:"agenda",i:"📅",l:"Agenda"},
+  {k:"jornada",i:"⏳",l:"Jornada de Trabalho"},
   {k:"diario",i:"✍🏻",l:"Diário da Simara"},
+  {k:"cad_diario",i:"🧠",l:"Diário de Projetos"},
+  {k:"rel_cons",i:"📊",l:"Relatório de vendas"},
+  {k:"rel_art",i:"📊",l:"Relatório de vendas"},
+  {k:"rel_obras",i:"📊",l:"Relatório de vendas"},
   {k:"consultoria",i:"💼",l:"Consultoria"},
   {k:"cons_prospec",i:"📡",l:"Prospecção Comercial"},
   {k:"cons_orc",i:"📋",l:"Orçamentos"},
@@ -1256,12 +1265,12 @@ const NAV = [
 const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
-  {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento]},
-  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos]},
-  {label:"Obras",items:[NAV_BY_KEY.obras]},
+  {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
+  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.rel_cons]},
+  {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
   {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
-  {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
-  {label:"Minha Rotina",items:[NAV_BY_KEY.agenda,NAV_BY_KEY.metas,NAV_BY_KEY.diario,NAV_BY_KEY.projects]},
+  {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag","cad_diario"].map(k=>NAV_BY_KEY[k])},
+  {label:"Minha Rotina",items:[NAV_BY_KEY.hoje,NAV_BY_KEY.agenda,NAV_BY_KEY.jornada,NAV_BY_KEY.metas,NAV_BY_KEY.diario,NAV_BY_KEY.projects]},
   {label:"Configurações",items:[NAV_BY_KEY.cfg_empresas,NAV_BY_KEY.cfg_backup]},
 ];
 const isGrupoDe=(k)=>NAV_GROUPS.findIndex(g=>g.items.some(it=>it&&it.k===k));
@@ -1356,7 +1365,8 @@ const TAREFAS_CONTEUDO=[
 const TAREFA_CATS=["Consultoria","Artesanato","Casa","Obra","Pessoal"];
 const TAREFA_CATS_ICONS={"Consultoria":"💼","Artesanato":"🧶","Casa":"🏠","Obra":"🏗️","Pessoal":"❤️"};
 const TAREFA_CATS_COR={"Consultoria":{bg:"#EFE7DA",color:"#8A6D1F"},"Artesanato":{bg:"#F3E3DD",color:"#A6553C"},"Casa":{bg:"#E4EEE6",color:"#2E6B5E"},"Obra":{bg:"#EAE3DD",color:"#6B4530"},"Pessoal":{bg:"#F7E3E6",color:"#B5455B"}};
-const Dashboard = ({orders,finance,stockSup,frases,clients,config,compromissos,setCompromissos,publicacoes,setPublicacoes,cartas,volumes,setCartas,setFrases,setView,focoDia,setFocoDia}) => {
+const DASH_RESUMOS=false;
+const Dashboard = ({jornada,notasDia,setNotasDia,orders,finance,stockSup,frases,clients,config,compromissos,setCompromissos,publicacoes,setPublicacoes,cartas,volumes,setCartas,setFrases,setView,focoDia,setFocoDia}) => {
   const ativos=orders.filter(o=>!["Concluído","Enviado","Cancelado"].includes(o.status));
   const agenda=orders.filter(o=>o.delivery&&o.delivery>=today&&!["Concluído","Cancelado"].includes(o.status)).sort((a,b)=>a.delivery.localeCompare(b.delivery));
   const frasesAtivas=frases.filter(f=>f.ativa);
@@ -1590,7 +1600,10 @@ const Dashboard = ({orders,finance,stockSup,frases,clients,config,compromissos,s
         </>}
       </div>{/* fecha saudação */}
 
-      {/* FOCO DO DIA · AGENDA DE HOJE · CONTEÚDO DE HOJE */}
+      {/* PÁGINA HOJE logo abaixo da frase */}
+      <Hoje compromissos={compromissos} setCompromissos={setCompromissos} jornada={jornada} notasDia={notasDia} setNotasDia={setNotasDia}/>
+      {/* Foco do dia / Agenda / Conteúdo antigos: agora a página Hoje cumpre esse papel (volte com DASH_RESUMOS=true) */}
+      {DASH_RESUMOS&&<>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:14}}>
       <Card style={{borderLeft:`4px solid ${C.dourado}`}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -1632,7 +1645,7 @@ const Dashboard = ({orders,finance,stockSup,frases,clients,config,compromissos,s
       </Card>
 
       {/* AGENDA DE HOJE */}
-      <Card>
+      <Card style={{order:-1}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
           <div style={{fontSize:13,fontWeight:700,color:C.cafe}}>📅 Agenda de hoje</div>
           <button onClick={()=>setView("agenda")} style={{fontSize:11,color:C.dourado,background:"none",border:"none",cursor:"pointer",textDecoration:"underline"}}>Ver agenda completa</button>
@@ -1682,7 +1695,10 @@ const Dashboard = ({orders,finance,stockSup,frases,clients,config,compromissos,s
         ))}
       </Card>
       </div>
+      </>}
 
+      {/* Resumos (encomendas, entregas, financeiro, livro) ocultos na tela inicial a pedido — dados intactos; mude DASH_RESUMOS para true para voltar */}
+      {DASH_RESUMOS&&<>
       {/* ENCOMENDAS EM ANDAMENTO */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))",gap:14}}>
       <Card>
@@ -1787,6 +1803,7 @@ const Dashboard = ({orders,finance,stockSup,frases,clients,config,compromissos,s
           <div style={{fontSize:11,color:C.oliva,marginTop:6,fontStyle:"italic"}}>Faltam aproximadamente {Math.max(0,metaPags-paginasApx)} páginas para completar este volume.</div>
         </>:<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhum volume criado ainda. <button onClick={()=>setView("diario")} style={{color:C.dourado,background:"none",border:"none",cursor:"pointer",textDecoration:"underline",fontSize:12}}>Criar agora →</button></div>}
       </Card>
+      </>}
 
       {/* ANIVERSARIANTES */}
       {aniversariantes.length>0&&<Card style={{borderLeft:`4px solid ${C.dourado}`,background:"#FFFDF5"}}>
@@ -4092,6 +4109,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         const competencia=pfCompetencia(cartao?.diaFechamento||1,dataCompra);
         const vencimento=pfVencimentoFatura(cartao?.diaVencimento||10,cartao?.diaFechamento||1,competencia);
         return {...form,id:uid(),compraId,value:centavos/100,valorTotalCompra:Number(form.value),
+          mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7),
           date:dataCompra,dataVencimento:vencimento,competencia,faturaId:"",pago:false,
           desc:`${form.desc} (${i+1}/${n})`};
       });
@@ -4104,7 +4122,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         const m=new Date(inicio.getFullYear(),inicio.getMonth()+i,Number(form.diaFixo||inicio.getDate()));
         const dataVenc=m.toISOString().split("T")[0];
         lancs.push({...form,id:uid(),value:Number(form.value),pago:false,fixa:true,
-          date:dataVenc,dataVencimento:dataVenc,
+          mesCompetencia:dataVenc.slice(0,7),date:dataVenc,dataVencimento:dataVenc,
           desc:`${form.desc} (${i+1}/${form.qtdMeses||12})`});
       }
       setFinance(prev=>[...prev,...lancs]);
@@ -4112,10 +4130,10 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     } else if(ehCartao){
       const competencia=pfCompetencia(cartao?.diaFechamento||1,form.date||today);
       const vencimento=pfVencimentoFatura(cartao?.diaVencimento||10,cartao?.diaFechamento||1,competencia);
-      setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false,competencia,dataVencimento:vencimento,faturaId:""}]);
+      setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false,competencia,mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7),dataVencimento:vencimento,faturaId:""}]);
       showSavedGlobal("Lançamento salvo!");
     } else {
-      setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false}]);
+      setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false,mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7)}]);
       showSavedGlobal("Lançamento salvo!");
     }
     if(form.type==="despesa"&&form.retiradaPessoal){
@@ -4406,7 +4424,8 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               const difChip=(vPg!=null&&(Math.abs(dif)>0.001||partes.length))?<div style={{fontSize:10,marginTop:2,fontWeight:600,color:dif>0?"#2E6B2E":dif<0?C.vermelho:C.oliva}}>{Math.abs(dif)>0.001?`${f.pagoParcial?"Parcial":dif>0?"Pago a mais":"Pago a menos"} ${dif>0?"+":"−"}${fmtBRL(Math.abs(dif))}`:""}{partes.length?` · ${partes.join(" · ")}`:""}</div>:null;
               const borda=f.pago?`3px solid ${C.areia}`:isVencido(f)?`3px solid ${C.vermelho}`:`3px solid ${corAlvo}`;
               const sub0=(f.clientName||(tab==="pag"&&f.centrocusto))?<div style={{fontSize:10,color:C.oliva,marginTop:1}}>{f.clientName?`${tab==="rec"?"👤":"🏪"} ${f.clientName}${f.orderId?` · ${f.orderId}`:""}`:""}{f.clientName&&tab==="pag"&&f.centrocusto?" · ":""}{tab==="pag"&&f.centrocusto?f.centrocusto:""}</div>:null;
-              const sub=(sub0||difChip)?<>{sub0}{difChip}</>:null;
+              const compChip=(f.mesCompetencia&&f.mesCompetencia!==String(f.dataVencimento||"").slice(0,7))?<div style={{fontSize:10,marginTop:2,color:C.oliva}}>📆 Competência {f.mesCompetencia.slice(5)}/{f.mesCompetencia.slice(0,4)}</div>:null;
+              const sub=(sub0||difChip||compChip)?<>{sub0}{difChip}{compChip}</>:null;
               const badge=<span style={{fontSize:9,background:frc.bg,color:frc.c,padding:"1px 6px",borderRadius:10,fontWeight:700,marginLeft:5,whiteSpace:"nowrap"}}>{fr==="Obras"?"Obra":fr}</span>;
               const acoes=<div style={{display:"flex",gap:2}}>
                 <button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button>
@@ -4553,6 +4572,10 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           {!form.fixa&&<>
             <Inp label="Data do lançamento" type="date" value={form.date} onChange={v=>setForm(f=>({...f,date:v}))}/>
             <Inp label="Data de vencimento" type="date" value={form.dataVencimento} onChange={v=>setForm(f=>({...f,dataVencimento:v}))}/>
+            <div>
+              <Inp label="Competência (mês)" type="month" value={form.mesCompetencia||String(form.date||"").slice(0,7)} onChange={v=>setForm(f=>({...f,mesCompetencia:v}))}/>
+              <div style={{fontSize:10,color:C.oliva,marginTop:3}}>{form.type==="receita"?"Mês em que a venda/contrato foi fechado, mesmo que o cliente pague depois.":"Mês em que o gasto aconteceu, mesmo que você pague depois."}</div>
+            </div>
           </>}
           <Sel label="Centro de custo" value={form.centrocusto} onChange={v=>setForm(f=>({...f,centrocusto:v}))} options={centros.includes(form.centrocusto)||!form.centrocusto?centros:[...centros,form.centrocusto]}/>
           <div>
@@ -5622,12 +5645,216 @@ const gerarDatasRecorrencia=(dataInicio,repetir,diasSemana,repetirAte)=>{
   }
   return datas.length?datas:[dataInicio];
 };
-const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,ideias,setIdeias}) => {
+// ═══ JORNADA DE TRABALHO (horário útil da semana; a Agenda confere se o dia comporta mais um compromisso) ═══
+const JN_DIAS=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+const JORNADA_PADRAO={
+  dias:{
+    0:{ativo:false,ini:"08:00",fim:"17:30",semReuniao:false},
+    1:{ativo:true,ini:"08:00",fim:"17:30",semReuniao:true},
+    2:{ativo:true,ini:"08:00",fim:"17:30",semReuniao:false},
+    3:{ativo:true,ini:"08:00",fim:"17:30",semReuniao:false},
+    4:{ativo:true,ini:"08:00",fim:"17:30",semReuniao:false},
+    5:{ativo:true,ini:"08:00",fim:"12:00",semReuniao:false},
+    6:{ativo:false,ini:"08:00",fim:"17:30",semReuniao:false}},
+  almocoIni:"12:00",almocoMin:60,divulgMin:30,duracaoPadrao:60,excecoes:{}};
+const jnMin=(h)=>{const m=String(h||"").match(/(\d{1,2})\s*[:hH]\s*(\d{2})?/);if(!m)return null;return Number(m[1])*60+Number(m[2]||0);};
+const jnHora=(n)=>`${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;
+const jnFmtDur=(n)=>{n=Math.max(0,Math.round(n));const h=Math.floor(n/60),m=n%60;return h&&m?`${h}h${String(m).padStart(2,"0")}`:h?`${h}h`:`${m}min`;};
+const jnCfg=(j)=>({...JORNADA_PADRAO,...(j||{}),dias:{...JORNADA_PADRAO.dias,...((j&&j.dias)||{})},excecoes:(j&&j.excecoes)||{}});
+const jnDiaCfg=(j,dataStr)=>{const c=jnCfg(j);const dow=new Date(dataStr+"T12:00:00").getDay();const base=c.dias[dow]||JORNADA_PADRAO.dias[dow];const ex=c.excecoes[dataStr];return{c,dow,dia:ex?{...base,...ex,semReuniao:ex.semReuniao!==undefined?ex.semReuniao:false}:base,excecao:!!ex};};
+const jnDuracao=(x,c)=>{if(Number(x.duracao)>0)return Number(x.duracao);const a=jnMin(x.hora),b=jnMin(x.horaFim);if(a!=null&&b!=null&&b>a)return b-a;return x.tipo==="Consultoria"?120:c.duracaoPadrao;};
+// resumo de um dia: capacidade, ocupado, livre, itens com horário
+const jnResumoDia=(j,compromissos,dataStr,ignoreId)=>{
+  const {c,dia,dow,excecao}=jnDiaCfg(j,dataStr);
+  const ini=jnMin(dia.ini)??480,fim=jnMin(dia.fim)??1050;
+  const aIni=jnMin(c.almocoIni)??720,aFim=aIni+Number(c.almocoMin||0);
+  const almocoDentro=Math.max(0,Math.min(fim,aFim)-Math.max(ini,aIni));
+  const divulg=dia.ativo?Math.min(Number(c.divulgMin||0),Math.max(0,fim-ini-almocoDentro)):0;
+  const janela=dia.ativo?Math.max(0,fim-ini):0;
+  const cap=Math.max(0,janela-almocoDentro-divulg);
+  const itens=(compromissos||[]).filter(x=>x&&x.data===dataStr&&x.id!==ignoreId&&x.tipo!=="Tarefa"&&jnMin(x.hora)!=null&&x.status!=="Cancelado").map(x=>{const a=jnMin(x.hora);return{x,a,b:a+jnDuracao(x,c)};}).sort((p,q)=>p.a-q.a);
+  const ocupado=itens.reduce((s,i)=>s+(i.b-i.a),0);
+  return{c,dia,dow,excecao,ini,fim,aIni,aFim,almocoDentro,divulg,janela,cap,itens,ocupado,livre:Math.max(0,cap-ocupado)};
+};
+// devolve lista de avisos (texto) ao marcar um compromisso; vazia = tudo certo
+const jnAvisos=(j,compromissos,novo,ignoreId)=>{
+  if(!novo||!novo.data||novo.tipo==="Tarefa")return[];
+  const a=jnMin(novo.hora);if(a==null)return[];
+  const r=jnResumoDia(j,compromissos,novo.data,ignoreId);
+  const dur=jnDuracao(novo,r.c),b=a+dur,nome=JN_DIAS[r.dow].toLowerCase();
+  const av=[];
+  if(!r.dia.ativo)av.push(`${nome[0].toUpperCase()+nome.slice(1)} está fora da sua jornada (dia livre).`);
+  else{
+    if(r.dia.semReuniao)av.push(`${JN_DIAS[r.dow]} está reservada para planejamento/divulgação, sem reuniões.`);
+    if(a<r.ini||b>r.fim)av.push(`Fora do horário de trabalho (${r.dia.ini} às ${r.dia.fim}).`);
+    if(r.almocoDentro>0&&a<r.aFim&&b>r.aIni)av.push(`Bate com o almoço (${jnHora(r.aIni)} às ${jnHora(r.aFim)}).`);
+    const choque=r.itens.find(i=>a<i.b&&b>i.a);
+    if(choque)av.push(`Choca com "${choque.x.desc}" (${jnHora(choque.a)} às ${jnHora(choque.b)}).`);
+    if(r.ocupado+dur>r.cap)av.push(`Este dia já está comprometido: ${jnFmtDur(r.ocupado)} marcados de ${jnFmtDur(r.cap)} disponíveis (restam ${jnFmtDur(r.livre)}).`);
+  }
+  return av;
+};
+// guarda a jornada e a agenda atuais para qualquer tela conferir (usado ao agendar direto dos projetos)
+const JN_ESTADO={jornada:null,compromissos:[]};
+const jnCab=(n)=>{const d=new Date(n.data+"T12:00:00");return `📅 ${JN_DIAS[d.getDay()]}, ${d.toLocaleDateString("pt-BR")}${n.hora?` às ${n.hora}`:""}`;};
+const jnPerguntar=(novo,ignoreId)=>{
+  try{
+    const av=jnAvisos(JN_ESTADO.jornada,JN_ESTADO.compromissos,novo,ignoreId);
+    if(!av.length)return true;
+    return window.confirm("⚠️ Atenção à sua jornada\n"+jnCab(novo)+"\n\n• "+av.join("\n• ")+"\n\nMarcar mesmo assim?");
+  }catch(e){return true;}
+};
+const Jornada = ({jornada,setJornada,compromissos=[]}) => {
+  const c=jnCfg(jornada);
+  const [semana,setSemana]=useState(0);
+  const [exForm,setExForm]=useState(null);
+  const set=(fn)=>setJornada(prev=>fn(jnCfg(prev)));
+  const setDia=(dow,k,v)=>set(cf=>({...cf,dias:{...cf.dias,[dow]:{...cf.dias[dow],[k]:v}}}));
+  const base=new Date();const dow0=base.getDay();
+  const seg=new Date(base.getFullYear(),base.getMonth(),base.getDate()-((dow0+6)%7)+semana*7);
+  const dias=[0,1,2,3,4,5,6].map(i=>{const d=new Date(seg.getFullYear(),seg.getMonth(),seg.getDate()+i);const s=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;return{s,d};});
+  const salvarEx=()=>{
+    set(cf=>({...cf,excecoes:{...cf.excecoes,[exForm.data]:{ativo:exForm.ativo,ini:exForm.ini,fim:exForm.fim,semReuniao:false}}}));
+    setExForm(null);showSavedGlobal("Dia ajustado!");
+  };
+  const voltarPadrao=(s)=>set(cf=>{const e={...cf.excecoes};delete e[s];return{...cf,excecoes:e};});
+  return(
+  <div className="fade" style={{padding:16,maxWidth:960}}>
+    <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>⏳ Jornada de Trabalho</div>
+    <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Defina seus dias e horários de trabalho. Ao marcar um compromisso na Agenda, o sistema avisa se o dia já está cheio, se bate com o almoço ou se cai no seu tempo de descanso.</div>
+
+    <div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,padding:"12px 14px",marginBottom:14}}>
+      <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:8}}>Minha semana padrão</div>
+      {[1,2,3,4,5,6,0].map(dw=>{const d=c.dias[dw];return(
+        <div key={dw} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"6px 0",borderBottom:`1px dashed ${C.areia}`}}>
+          <label style={{width:100,fontSize:13,color:C.cafe,fontWeight:600,display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={!!d.ativo} onChange={e=>setDia(dw,"ativo",e.target.checked)}/>{JN_DIAS[dw]}</label>
+          {d.ativo?<>
+            <input type="time" value={d.ini} onChange={e=>setDia(dw,"ini",e.target.value)} style={{padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/>
+            <span style={{fontSize:12,color:C.oliva}}>até</span>
+            <input type="time" value={d.fim} onChange={e=>setDia(dw,"fim",e.target.value)} style={{padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/>
+            <label style={{fontSize:12,color:C.oliva,display:"flex",gap:4,alignItems:"center"}}><input type="checkbox" checked={!!d.semReuniao} onChange={e=>setDia(dw,"semReuniao",e.target.checked)}/>sem reuniões (planejamento/divulgação)</label>
+          </>:<span style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Dia livre — família e descanso 🤍</span>}
+        </div>);})}
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:12}}>
+        <div><div style={{fontSize:11,color:C.oliva,marginBottom:2}}>Almoço começa às</div><input type="time" value={c.almocoIni} onChange={e=>set(cf=>({...cf,almocoIni:e.target.value}))} style={{padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/></div>
+        <div><div style={{fontSize:11,color:C.oliva,marginBottom:2}}>Duração do almoço (min)</div><input type="number" min="0" value={c.almocoMin} onChange={e=>set(cf=>({...cf,almocoMin:Number(e.target.value)||0}))} style={{width:90,padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/></div>
+        <div><div style={{fontSize:11,color:C.oliva,marginBottom:2}}>Divulgação por dia (min)</div><input type="number" min="0" value={c.divulgMin} onChange={e=>set(cf=>({...cf,divulgMin:Number(e.target.value)||0}))} style={{width:90,padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/></div>
+        <div><div style={{fontSize:11,color:C.oliva,marginBottom:2}}>Duração padrão de compromisso (min)</div><input type="number" min="15" value={c.duracaoPadrao} onChange={e=>set(cf=>({...cf,duracaoPadrao:Number(e.target.value)||60}))} style={{width:90,padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4}}/></div>
+      </div>
+      <div style={{fontSize:11,color:C.oliva,marginTop:8}}>Tudo é salvo automaticamente. Reuniões de Consultoria sem duração informada contam 2h.</div>
+    </div>
+
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8,flexWrap:"wrap"}}>
+      <div style={{fontSize:13,fontWeight:700,color:C.cafe}}>Semana de {fmtDate(dias[0].s)} a {fmtDate(dias[6].s)}</div>
+      <div style={{display:"flex",gap:6}}><Btn sm v="ghost" onClick={()=>setSemana(s=>s-1)}>← Anterior</Btn><Btn sm v="ghost" onClick={()=>setSemana(0)}>Esta semana</Btn><Btn sm v="ghost" onClick={()=>setSemana(s=>s+1)}>Próxima →</Btn></div>
+    </div>
+    {dias.map(({s})=>{const r=jnResumoDia(jornada,compromissos,s);const pct=r.cap>0?Math.min(100,Math.round(r.ocupado/r.cap*100)):0;const cheio=r.dia.ativo&&r.cap>0&&r.ocupado>=r.cap;const cor=!r.dia.ativo?"#bbb":cheio?"#B5483A":pct>=70?C.dourado:C.verde;return(
+      <div key={s} style={{background:"#fff",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${cor}`,borderRadius:8,padding:"10px 14px",marginBottom:8}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          <div style={{fontSize:14,fontWeight:700,color:C.cafe}}>{JN_DIAS[r.dow]} <span style={{fontWeight:400,color:C.oliva,fontSize:12}}>{fmtDate(s)}{r.excecao?" · ajustado":""}</span></div>
+          <div style={{display:"flex",gap:6,alignItems:"center"}}>
+            {r.dia.ativo?<span style={{fontSize:12,color:cheio?"#B5483A":C.oliva,fontWeight:cheio?700:400}}>{r.dia.semReuniao?"Dia de planejamento · ":""}{cheio?"Dia cheio":`Livre: ${jnFmtDur(r.livre)}`} ({r.dia.ini}–{r.dia.fim})</span>:<span style={{fontSize:12,color:C.oliva}}>Dia livre 🤍</span>}
+            <Btn sm v="ghost" onClick={()=>setExForm({data:s,ativo:r.dia.ativo,ini:r.dia.ini,fim:r.dia.fim})}>Ajustar dia</Btn>
+            {r.excecao&&<Btn sm v="ghost" onClick={()=>voltarPadrao(s)}>↩ Padrão</Btn>}
+          </div>
+        </div>
+        {r.dia.ativo&&<div style={{height:8,background:"#EEE6DA",borderRadius:4,margin:"8px 0 4px",overflow:"hidden"}}><div style={{width:`${pct}%`,height:"100%",background:cor}}/></div>}
+        {r.dia.ativo&&<div style={{fontSize:11,color:C.oliva}}>Reservado: almoço {jnFmtDur(r.almocoDentro)} · divulgação {jnFmtDur(r.divulg)} · compromissos {jnFmtDur(r.ocupado)} de {jnFmtDur(r.cap)} úteis</div>}
+        {r.itens.map(i=><div key={i.x.id} style={{fontSize:12,color:C.cafe,marginTop:3}}>🕘 {jnHora(i.a)}–{jnHora(i.b)} · {i.x.desc}</div>)}
+      </div>);})}
+    {exForm&&<Modal title={`Ajustar ${fmtDate(exForm.data)}`} onClose={()=>setExForm(null)}>
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <label style={{fontSize:13,color:C.cafe,display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={exForm.ativo} onChange={e=>setExForm(f=>({...f,ativo:e.target.checked}))}/>Vou trabalhar neste dia</label>
+        {exForm.ativo&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}><Inp label="Início" type="time" value={exForm.ini} onChange={v=>setExForm(f=>({...f,ini:v}))}/><Inp label="Fim" type="time" value={exForm.fim} onChange={v=>setExForm(f=>({...f,fim:v}))}/></div>}
+        <div style={{fontSize:11,color:C.oliva}}>Vale só para esta data. A semana padrão não muda.</div>
+      </div>
+      <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setExForm(null)}>Cancelar</Btn><Btn onClick={salvarEx}>💾 Salvar</Btn></div>
+    </Modal>}
+  </div>);
+};
+
+// ═══ HOJE (página do dia: prioridades vêm da Agenda; resto é seu caderno do dia) ═══
+const hjLocal=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const hjSomaDia=(s,n)=>{const d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return hjLocal(d);};
+const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) => {
+  const [dia,setDia]=useState(hjLocal());
+  const [novo,setNovo]=useState({amanha:"",lembrar:""});
+  const ehHoje=dia===hjLocal();
+  const nd=(notasDia&&notasDia[dia])||{};
+  const amanha=nd.amanha||[],lembrar=nd.lembrar||[],anot=nd.anot||"";
+  const setNd=(fn)=>setNotasDia(prev=>{const p=prev||{};return{...p,[dia]:fn(p[dia]||{})};});
+  const addItem=(k)=>{const t=String(novo[k]||"").trim();if(!t)return;setNd(d=>({...d,[k]:[...(d[k]||[]),{id:uid(),t,feito:false}]}));setNovo(n=>({...n,[k]:""}));};
+  const togItem=(k,id)=>setNd(d=>({...d,[k]:(d[k]||[]).map(i=>i.id===id?{...i,feito:!i.feito}:i)}));
+  const delItem=(k,id)=>setNd(d=>({...d,[k]:(d[k]||[]).filter(i=>i.id!==id)}));
+  const ativo=(c)=>c&&c.status!=="Cancelado"&&c.status!=="Adiado";
+  const doDia=compromissos.filter(c=>ativo(c)&&c.data===dia).sort((a,b)=>String(a.hora||"99").localeCompare(String(b.hora||"99")));
+  const prio=doDia.filter(c=>c.prioridade==="Alta");
+  const atrasadas=ehHoje?compromissos.filter(c=>ativo(c)&&c.prioridade==="Alta"&&c.status==="Pendente"&&c.data&&c.data<dia).sort((a,b)=>String(a.data).localeCompare(String(b.data))):[];
+  const outros=doDia.filter(c=>c.prioridade!=="Alta");
+  const deAmanha=compromissos.filter(c=>ativo(c)&&c.data===hjSomaDia(dia,1)).sort((a,b)=>String(a.hora||"99").localeCompare(String(b.hora||"99")));
+  const tog=(c)=>setCompromissos(prev=>prev.map(x=>x.id===c.id?{...x,status:x.status==="Concluído"?"Pendente":"Concluído"}:x));
+  const r=jnResumoDia(jornada,compromissos,dia);
+  const dtxt=new Date(dia+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"});
+  const Linha=({c,mostrarData})=>(
+    <label style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",borderBottom:`1px dashed ${C.areia}`,cursor:"pointer"}}>
+      <input type="checkbox" checked={c.status==="Concluído"} onChange={()=>tog(c)} style={{marginTop:3}}/>
+      <span style={{fontSize:13,color:C.cafe,textDecoration:c.status==="Concluído"?"line-through":"none",opacity:c.status==="Concluído"?0.55:1}}>{mostrarData&&<b style={{color:C.vermelho}}>{fmtDate(c.data)} · </b>}{c.hora&&<b>{c.hora} </b>}{c.desc}</span>
+    </label>);
+  const Bloco=({titulo,cor,children})=>(<div style={{background:cor,borderRadius:8,padding:"10px 12px",marginBottom:10}}><div style={{fontSize:11,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.cafe,marginBottom:6}}>{titulo}</div>{children}</div>);
+  const Lista=({k,itens,ph})=>(<>
+    {itens.map(i=>(<div key={i.id} style={{display:"flex",gap:8,alignItems:"center",padding:"3px 0"}}>
+      <input type="checkbox" checked={!!i.feito} onChange={()=>togItem(k,i.id)}/>
+      <span style={{flex:1,fontSize:13,color:C.cafe,textDecoration:i.feito?"line-through":"none"}}>{i.t}</span>
+      <button onClick={()=>delItem(k,i.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.oliva,fontSize:12}}>✕</button></div>))}
+    <div style={{display:"flex",gap:6,marginTop:4}}>
+      <input value={novo[k]} onChange={e=>setNovo(n=>({...n,[k]:e.target.value}))} onKeyDown={e=>{if(e.key==="Enter")addItem(k);}} placeholder={ph} style={{flex:1,padding:"6px 8px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,background:"#fff"}}/>
+      <Btn sm v="ghost" onClick={()=>addItem(k)}>+</Btn></div></>);
+  const imprimir=()=>{
+    const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    const li=(arr)=>arr.map(t=>`<div class="l">☐ ${e(t)}</div>`).join("")+Array.from({length:Math.max(0,3-arr.length)}).map(()=>`<div class="l">☐ <span class="ln"></span></div>`).join("");
+    const todas=[...atrasadas,...doDia].map(c=>`${c.hora?c.hora+" ":""}${c.desc}`);
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hoje — ${fmtDate(dia)}</title><style>@page{size:A5;margin:10mm}body{font-family:Arial,sans-serif;color:#2C1810;margin:0}.top{background:#6B4530;color:#fff;text-align:center;font:700 20px Georgia,serif;padding:10px;border-radius:4px 4px 0 0}.g{display:flex;gap:10px;margin-top:10px}.c1{flex:1.3}.c2{flex:1}.l{font-size:11px;border-bottom:1px dashed #999;padding:5px 0}.ln{display:inline-block;width:70%}.b{border-radius:4px;padding:6px 8px;margin-bottom:8px}.b h4{margin:0 0 4px;font-size:9px;letter-spacing:1px;text-transform:uppercase}.p{background:#F1E3C9}.a{background:#F7F1E6}.d{background:#6B4530;color:#fff;font-size:11px;font-weight:700}.an{background:#F7F1E6;border:1px solid #E5D9C8;min-height:150px;font-size:11px;white-space:pre-wrap}</style></head><body><div class="top">Hoje</div><div class="g"><div class="c1">${li(todas)}${Array.from({length:Math.max(0,14-todas.length)}).map(()=>`<div class="l">☐ <span class="ln"></span></div>`).join("")}</div><div class="c2"><div class="b d">DATA · ${fmtDate(dia)}</div><div class="b p"><h4>Prioridades</h4>${li(prio.concat(atrasadas).map(c=>c.desc))}</div><div class="b a"><h4>Para amanhã</h4>${li(amanha.map(i=>i.t))}</div><div class="b a"><h4>Não esquecer</h4>${li(lembrar.map(i=>i.t))}</div><h4 style="font-size:9px;letter-spacing:1px;margin:6px 0 2px">ANOTAÇÕES</h4><div class="b an">${e(anot)}</div></div></div></body></html>`;
+    evAbrirImprimir(html);
+  };
+  return(
+  <div className="fade" style={{padding:16,maxWidth:960}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:6}}>
+      <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:26,fontStyle:"italic",color:C.cafe}}>☀️ Hoje</div>
+      <div style={{display:"flex",gap:6}}><Btn sm v="ghost" onClick={()=>setDia(d=>hjSomaDia(d,-1))}>←</Btn><Btn sm v="ghost" onClick={()=>setDia(hjLocal())}>Hoje</Btn><Btn sm v="ghost" onClick={()=>setDia(d=>hjSomaDia(d,1))}>→</Btn><Btn sm v="ghost" onClick={imprimir}>🖨 Imprimir</Btn></div>
+    </div>
+    <div style={{fontSize:13,color:C.oliva,marginBottom:12,textTransform:"capitalize"}}>{dtxt}{r.dia.ativo?` · ${r.dia.semReuniao?"dia de planejamento · ":""}livre ${jnFmtDur(r.livre)} de ${jnFmtDur(r.cap)}`:" · dia livre 🤍"}</div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))",gap:14,alignItems:"start"}}>
+      <div>
+        <Bloco titulo="⭐ Prioridades do dia (prioridade Alta na Agenda)" cor="#F1E3C9">
+          {atrasadas.length+prio.length===0&&<div style={{fontSize:12,color:C.oliva}}>Nada com prioridade alta para este dia.</div>}
+          {atrasadas.map(c=><Linha key={c.id} c={c} mostrarData/>)}
+          {prio.map(c=><Linha key={c.id} c={c}/>)}
+        </Bloco>
+        <Bloco titulo="📅 Agenda do dia" cor={C.branco}>
+          {outros.length===0&&<div style={{fontSize:12,color:C.oliva}}>Sem outros compromissos.</div>}
+          {outros.map(c=><Linha key={c.id} c={c}/>)}
+        </Bloco>
+      </div>
+      <div>
+        <Bloco titulo="➡️ Para amanhã" cor={C.linho}>
+          {deAmanha.map(c=><div key={c.id} style={{fontSize:12,color:C.oliva,padding:"2px 0"}}>📌 {c.hora&&<b>{c.hora} </b>}{c.desc}</div>)}
+          <Lista k="amanha" itens={amanha} ph="Escreva e tecle Enter"/>
+        </Bloco>
+        <Bloco titulo="🔔 Não esquecer" cor={C.linho}><Lista k="lembrar" itens={lembrar} ph="Lembrete do dia"/></Bloco>
+        <Bloco titulo="📝 Anotações" cor={C.linho}><textarea value={anot} onChange={e=>setNd(d=>({...d,anot:e.target.value}))} rows={6} placeholder="Escreva livremente..." style={{width:"100%",boxSizing:"border-box",padding:8,border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,background:C.branco,resize:"vertical"}}/></Bloco>
+      </div>
+    </div>
+  </div>);
+};
+
+const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,ideias,setIdeias,jornada}) => {
   const hoje=new Date();
   const [anoVis,setAnoVis]=useState(hoje.getFullYear());
   const [mesVis,setMesVis]=useState(hoje.getMonth());
   const [diaSel,setDiaSel]=useState(null);
   const [tab,setTab]=useState("calendario");
+  const [visao,setVisao]=useState("mes");
+  const [dataRef,setDataRef]=useState(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;});
   const [modal,setModal]=useState(null);
   const [sugestoesModal,setSugestoesModal]=useState(false);
   const [form,setForm]=useState({desc:"",data:"",hora:"",prioridade:"Normal",status:"Pendente",tipo:"Compromisso",repetir:"nao",diasSemanaRep:[],repetirAte:""});
@@ -5646,6 +5873,11 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
   const encDia=(d)=>orders.filter(o=>o.delivery===getDiaStr(d)&&!["Cancelado","Concluído","Enviado"].includes(o.status));
 
   const saveComp=()=>{
+    {
+      const nv={...form,data:modal==="editComp"?form.data:getDiaStr(diaSel)};
+      const av=jnAvisos(jornada,compromissos,nv,modal==="editComp"?form.id:null);
+      if(av.length&&!window.confirm("⚠️ Atenção à sua jornada\n"+jnCab(nv)+"\n\n• "+av.join("\n• ")+"\n\nMarcar mesmo assim?"))return;
+    }
     if(modal==="editComp"){
       setCompromissos(prev=>prev.map(x=>x.id===form.id?form:x));
       setModal(null);showSavedGlobal("Compromisso salvo!");
@@ -5795,6 +6027,65 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
       <Tabs tabs={[{k:"calendario",l:"📅 Calendário"},{k:"publicacoes",l:"📱 Publicações"},{k:"ideias",l:"💡 Banco de Ideias"}]} active={tab} set={setTab}/>
 
       {tab==="calendario"&&<>
+        {/* Visão: Dia / Semana / Mês */}
+        <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap"}}>
+          {[["dia","Dia"],["semana","Semana"],["mes","Mês"]].map(([k,l])=>(<button key={k} onClick={()=>setVisao(k)} style={{padding:"6px 16px",borderRadius:20,border:`1.5px solid ${visao===k?C.cafe:C.areia}`,background:visao===k?C.cafe:"#fff",color:visao===k?"#fff":C.cafe,fontSize:12,fontWeight:700,cursor:"pointer"}}>{l}</button>))}
+        </div>
+        {visao!=="mes"&&(()=>{
+          const hl=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+          const soma=(s,n)=>{const d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return hl(d);};
+          const hojeS=hl(new Date());
+          const irPara=(s)=>{const d=new Date(s+"T12:00:00");setAnoVis(d.getFullYear());setMesVis(d.getMonth());setDiaSel(d.getDate());};
+          const diasN=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+          const itensDe=(s)=>[
+            ...compromissos.filter(c=>c.data===s&&c.status!=="Cancelado").map(c=>({k:"c",c,h:c.hora||"99",t:c.desc})),
+            ...publicacoes.filter(x=>x.data===s).map(x=>({k:"p",x,h:"98",t:`📱 ${x.tipo||"Publicação"}`})),
+            ...orders.filter(o=>o.delivery===s&&!["Cancelado","Concluído","Enviado"].includes(o.status)).map(o=>({k:"o",o,h:"97",t:`📦 ${o.client} — ${o.product}`}))
+          ].sort((a,b)=>String(a.h).localeCompare(String(b.h)));
+          const linha=(it,mini)=>{
+            if(it.k==="c"){const c=it.c;const feito=c.status==="Concluído";return(
+              <div key={c.id} style={{display:"flex",gap:6,alignItems:"flex-start",padding:mini?"3px 0":"7px 0",borderBottom:`1px dashed ${C.areia}`}}>
+                <input type="checkbox" checked={feito} onChange={()=>setCompromissos(prev=>prev.map(x=>x.id===c.id?{...x,status:feito?"Pendente":"Concluído"}:x))} style={{marginTop:2}}/>
+                <div style={{flex:1,fontSize:mini?11:13,color:C.cafe,textDecoration:feito?"line-through":"none",opacity:feito?0.55:1,cursor:"pointer"}} onClick={()=>{setForm({...c});setModal("editComp");}}>
+                  {c.hora&&<b>{c.hora} </b>}{c.prioridade==="Alta"&&<span style={{color:C.vermelho}}>★ </span>}{c.desc}</div>
+              </div>);}
+            return(<div key={(it.x||it.o).id} style={{fontSize:mini?11:12,color:C.oliva,padding:mini?"3px 0":"6px 0",borderBottom:`1px dashed ${C.areia}`}}>{it.t}</div>);
+          };
+          if(visao==="dia"){
+            const its=itensDe(dataRef);
+            return(<Card style={{borderTop:`3px solid ${C.cafe}`}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:10}}>
+                <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                  <Btn sm v="ghost" onClick={()=>setDataRef(soma(dataRef,-1))}>←</Btn>
+                  <h3 style={{fontSize:17,fontFamily:"'Cormorant Garamond',serif",margin:0}}>{diasN[new Date(dataRef+"T12:00:00").getDay()]}, {fmtDate(dataRef)}{dataRef===hojeS?" · hoje":""}</h3>
+                  <Btn sm v="ghost" onClick={()=>setDataRef(soma(dataRef,1))}>→</Btn>
+                  {dataRef!==hojeS&&<Btn sm v="ghost" onClick={()=>setDataRef(hojeS)}>Hoje</Btn>}
+                </div>
+                <Btn sm onClick={()=>{irPara(dataRef);setForm({desc:"",data:dataRef,hora:"",prioridade:"Normal",status:"Pendente",tipo:"Compromisso",repetir:"nao",diasSemanaRep:[],repetirAte:""});setModal("comp");}}>+ Compromisso</Btn>
+              </div>
+              {its.length===0?<div style={{textAlign:"center",padding:"20px",color:C.oliva,fontStyle:"italic",fontSize:13}}>Nada marcado neste dia ✦</div>:its.map(it=>linha(it,false))}
+            </Card>);
+          }
+          const dow=new Date(dataRef+"T12:00:00").getDay();
+          const seg=soma(dataRef,-((dow+6)%7));
+          const sem=Array.from({length:7},(_,i)=>soma(seg,i));
+          return(<div>
+            <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:10,flexWrap:"wrap"}}>
+              <Btn sm v="ghost" onClick={()=>setDataRef(soma(dataRef,-7))}>← Anterior</Btn>
+              <b style={{fontSize:13,color:C.cafe}}>{fmtDate(sem[0])} a {fmtDate(sem[6])}</b>
+              <Btn sm v="ghost" onClick={()=>setDataRef(soma(dataRef,7))}>Próxima →</Btn>
+              <Btn sm v="ghost" onClick={()=>setDataRef(hojeS)}>Esta semana</Btn>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+              {sem.map(s=>{const its=itensDe(s);return(
+                <div key={s} style={{background:"#fff",border:`1px solid ${s===hojeS?C.dourado:C.areia}`,borderRadius:6,padding:"8px 10px",minHeight:90}}>
+                  <div onClick={()=>{setDataRef(s);setVisao("dia");}} style={{cursor:"pointer",fontSize:12,fontWeight:700,color:s===hojeS?C.dourado:C.cafe,marginBottom:4}}>{diasN[new Date(s+"T12:00:00").getDay()].slice(0,3)} {s.slice(8)}/{s.slice(5,7)}</div>
+                  {its.length===0?<div style={{fontSize:11,color:C.areia}}>—</div>:its.map(it=>linha(it,true))}
+                </div>);})}
+            </div>
+          </div>);
+        })()}
+        {visao==="mes"&&<>
         {/* Navegação do mês */}
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
           <button onClick={()=>{if(mesVis===0){setMesVis(11);setAnoVis(a=>a-1);}else setMesVis(m=>m-1);}} style={{background:"none",border:`1px solid ${C.areia}`,borderRadius:4,padding:"4px 12px",cursor:"pointer",fontSize:16}}>‹</button>
@@ -5889,6 +6180,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
           {encDia(diaSel).length===0&&compDia(diaSel).length===0&&pubDia(diaSel).length===0&&
             <div style={{textAlign:"center",padding:"20px",color:C.oliva,fontStyle:"italic",fontSize:13}}>Dia livre ✦ Toque em "+ Compromisso" para adicionar.</div>}
         </Card>}
+        </>}
       </>}
 
       {tab==="publicacoes"&&<>
@@ -5956,6 +6248,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
             <Inp label="Data" type="date" value={form.data} onChange={v=>setForm(f=>({...f,data:v}))}/>
             <Inp label="Horário" value={form.hora} onChange={v=>setForm(f=>({...f,hora:v}))} placeholder="Ex: 08:00"/>
+            <Inp label="Duração (minutos) — para conferir a jornada" type="number" value={form.duracao||""} onChange={v=>setForm(f=>({...f,duracao:v}))} placeholder="Ex: 120 (vazio = padrão)"/>
             <Sel label="Prioridade" value={form.prioridade} onChange={v=>setForm(f=>({...f,prioridade:v}))} options={PRIORIDADES}/>
             <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))} options={STATUS_COMP}/>
           </div>
@@ -6657,7 +6950,8 @@ const pcEtapas=(p)=>{
 const pcFin=(finance,p)=>{
   const l=(finance||[]).filter(f=>f.projetoId===p.id);
   const recebido=l.filter(f=>f.pago).reduce((s,f)=>s+Number(f.value||0),0);
-  return {recebido,pendente:Math.max(0,(Number(p.valor)||0)-recebido),lancamentos:l.length};
+  const faturado=l.filter(f=>f.type==="receita").reduce((s,f)=>s+Number(f.value||0),0);
+  return {recebido,pendente:Math.max(0,(Number(p.valor)||0)-recebido),lancamentos:l.length,faturado,falta:Math.max(0,Math.round(((Number(p.valor)||0)-faturado)*100)/100)};
 };
 
 // ── atendimentos do projeto ──
@@ -6681,7 +6975,7 @@ const pcAtendComps=(comps,p,a,proxOld)=>{
   let l=[...(comps||[])];
   const up=(item,manterStatus)=>{const i=l.findIndex(c=>c.id===item.id);if(i<0){l.push(item);return;}l[i]=manterStatus?{...l[i],desc:item.desc,data:item.data,hora:item.hora}:{...l[i],...item};};
   const base={tipo:"Consultoria",projetoId:p.id,prioridade:"Alta",atendimentoId:a.id};
-  up({...base,id:a.compromissoId,desc:`CONTÍNUA · ${p.clienteNome} — ${a.assunto}`,data:a.data,hora:a.hora||"",status:a.data<=hoje?"Concluído":"Pendente"},false);
+  up({...base,id:a.compromissoId,desc:`CONTÍNUA · ${p.clienteNome} — ${a.assunto}`,data:a.data,hora:a.hora||"",duracao:Number(a.duracaoMin)>0?Number(a.duracaoMin):undefined,status:a.data<=hoje?"Concluído":"Pendente"},false);
   if(a.proxData)up({...base,id:a.proxCompromissoId,desc:`CONTÍNUA · ${p.clienteNome} — Próximo atendimento`,data:a.proxData,hora:a.proxHora||"09:00",status:"Pendente"},true);
   else if(proxOld)l=l.filter(c=>c.id!==proxOld);
   return l;
@@ -6867,6 +7161,7 @@ const PautaReuniao=({pautas=[],onChange,projetoNome="",refId="",compromissos=[],
     if(!String(f.projeto||"").trim())f.projeto=projetoNome;
     let comp=f.compromissoId;
     let naAgenda=false;
+    if(f.data&&setCompromissos&&!jnPerguntar({data:f.data,hora:f.hora||"09:00",tipo:"Consultoria",desc:`Reunião — ${f.projeto}`},f.compromissoId))return;
     if(f.data&&setCompromissos){
       const desc=`Reunião — ${f.projeto}`;
       const hora=f.hora||"09:00";
@@ -7120,6 +7415,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
     if(!form.data){alert("Informe a data do atendimento.");return;}
     if(!String(form.assunto||"").trim()){alert("Informe o assunto do atendimento.");return;}
     const proxOld=form.proxCompromissoId||"";
+    if(form.proxData&&!jnPerguntar({data:form.proxData,hora:form.proxHora||"09:00",tipo:"Consultoria",desc:"Próximo atendimento"},form.proxCompromissoId))return;
     const a={...form,id:form.id||uid(),compromissoId:form.compromissoId||uid(),proxCompromissoId:form.proxData?(proxOld||uid()):"",duracaoMin:Number(form.duracaoMin)||0};
     upd(pp=>pcSalvarAtend(pp,a));
     if(setCompromissos)setCompromissos(prev=>pcAtendComps(prev,sel,a,proxOld));
@@ -7188,7 +7484,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
     upd(pp=>pcEv(pp,"orcamento",`Cobrança enviada: ${cobr.n} lançamento(s), ${fmtBRL(cobr.total)}`));
   };
   const copiarCobranca=()=>{try{navigator.clipboard.writeText(cobr.txt);showSavedGlobal("Texto copiado!");}catch(e){alert("Não consegui copiar. Selecione o texto e copie manualmente.");}};
-  const novoLanc=()=>{const pend=Math.max(0,(Number(p.valor)||0)-pcFin(finance,p).recebido);setForm({valor:pend>0?pend:"",dataVencimento:"",formaPag:"PIX",obs:""});setModal("lanc");};
+  const novoLanc=()=>{const falta=pcFin(finance,p).falta;setForm({valor:falta>0?falta:"",dataVencimento:"",formaPag:"PIX",obs:"",mesCompetencia:String(p.dataInicio||today).slice(0,7)});setModal("lanc");};
   const salvarLanc=()=>{
     if(!(Number(form.valor)>0)){alert("Informe um valor maior que zero.");return;}
     if(!window.confirm(`Lançar ${fmtBRL(Number(form.valor))} no financeiro deste projeto?`))return;
@@ -7203,6 +7499,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
   const salvarCompromissoProjeto=()=>{
     if(!form.desc||!form.data){alert("Preencha a descrição e a data.");return;}
     if(!setCompromissos)return;
+    if(!jnPerguntar({data:form.data,hora:form.hora||"09:00",tipo:"Consultoria",desc:form.desc}))return;
     setCompromissos(prev=>[...prev,{id:uid(),desc:form.desc,obs:form.obs||"",data:form.data,hora:form.hora||"09:00",prioridade:form.prioridade||"Alta",status:"Pendente",tipo:"Consultoria",projetoId:p.id}]);
     setModal(null);showSavedGlobal("Adicionado à Agenda!");
   };
@@ -7593,6 +7890,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
         <Inp label="Valor (R$)" type="number" value={form.valor} onChange={v=>F("valor",v)}/>
         <Inp label="Data de vencimento" type="date" value={form.dataVencimento} onChange={v=>F("dataVencimento",v)}/>
         <Sel label="Forma de pagamento" value={form.formaPag} onChange={v=>F("formaPag",v)} options={PC_FORMAS}/>
+        <div><Inp label="Competência (mês da venda)" type="month" value={form.mesCompetencia||""} onChange={v=>F("mesCompetencia",v)}/><div style={{fontSize:10,color:C.oliva,marginTop:3}}>Mês em que o projeto foi fechado, mesmo que a parcela seja paga em outros meses.</div></div>
         <Inp label="Observação (opcional)" value={form.obs} onChange={v=>F("obs",v)} placeholder="Ex: entrada, 2ª parcela, mês 1..."/>
       </div>
       <div style={{fontSize:11,color:C.oliva,marginTop:10}}>Isso lança a receita no Financeiro do app, vinculada a este projeto.</div>
@@ -7832,7 +8130,9 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
         {cartao("Cliente",p.clienteNome||"—")}
         {cartao("Nível",p.nivel||"A definir")}
         {cartao("Período",`${fmtDate(p.dataInicio)} → ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}`)}
-        {cartao("Valor contratado",fmtBRL(p.valor))}
+        {cartao("Valor contratado (pacote)",fmtBRL(p.valor))}
+        {cartao("Já faturado",fmtBRL(fin.faturado),C.verde)}
+        {cartao("Falta faturar",fmtBRL(fin.falta),fin.falta>0?C.vermelho:C.verde)}
         {cartao("Valor recebido",fmtBRL(fin.recebido),C.verde)}
         {cartao("Valor pendente",fmtBRL(fin.pendente),fin.pendente>0?C.vermelho:C.verde)}
       </div>
@@ -8596,7 +8896,7 @@ const pcHdr=(p,titulo,extra)=>`<div class="hdr"><div><div class="hdr-nome">SIMAR
 const pcCliBloco=(p,cli)=>`<h2>Cliente</h2><div class="campo"><b>Nome:</b> ${p.clienteNome}</div>${(cli&&cli.cpfCnpj)?`<div class="campo"><b>CPF/CNPJ:</b> ${cli.cpfCnpj}</div>`:""}${p.empresa?`<div class="campo"><b>Empresa:</b> ${p.empresa}</div>`:""}${p.responsavel?`<div class="campo"><b>Responsável:</b> ${p.responsavel}</div>`:""}`;
 
 // ── financeiro do projeto ──
-const pcNovoLanc=(p,f,uid,today)=>({id:uid(),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Projeto CONTÍNUA — ${p.nome} — ${p.clienteNome}${f.obs?` — ${f.obs}`:""}`,value:Number(f.valor)||0,date:today,dataVencimento:f.dataVencimento||today,formaPag:f.formaPag||"PIX",pago:false,category:"Consultoria",clientName:p.clienteNome,projetoId:p.id});
+const pcNovoLanc=(p,f,uid,today)=>({id:uid(),mesCompetencia:f.mesCompetencia||String(p.dataInicio||today).slice(0,7),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Projeto CONTÍNUA — ${p.nome} — ${p.clienteNome}${f.obs?` — ${f.obs}`:""}`,value:Number(f.valor)||0,date:today,dataVencimento:f.dataVencimento||today,formaPag:f.formaPag||"PIX",pago:false,category:"Consultoria",clientName:p.clienteNome,projetoId:p.id});
 
 // ── encerramento ──
 const pcEncerrar=(p,f)=>pcEv({...p,status:"Concluído",encerramento:{...(f||{}),data:pcHoje()}},"status",`Projeto encerrado${f&&f.resultados?": "+String(f.resultados).slice(0,80):""}`);
@@ -9762,6 +10062,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
       if(!String(form.ataObjetivo||"").trim()){alert("Informe o objetivo da reunião.");return;}
     } else if(!String(form.objetivo||"").trim()){alert("Informe o assunto abordado.");return;}
     let proxCompId=form.proxCompId||"";
+    if(form.proximoData&&setCompromissos&&!jnPerguntar({data:form.proximoData,hora:form.proximoHora||"09:00",tipo:"Consultoria",desc:`Atendimento — ${sel.empresa||sel.clienteNome||""}`},form.proxCompId))return;
     if(form.proximoData&&setCompromissos){
       const desc=`Atendimento — ${[sel.empresa||sel.clienteNome,sel.sistema].filter(Boolean).join(" — ")}`;
       const hora=form.proximoHora||"09:00";
@@ -10148,7 +10449,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
   // ═════════ IMPLANTAÇÃO ABERTA ═════════
   const p=sel;
   const et=isEtapas(p);
-  const abas=[["resumo","📊 Resumo"],["pauta","🗒 Pauta Reunião"],["lev","👨‍💻 Levantamento c/ Desenvolvedor"],["diag","🔎 Diagnóstico"],["mapa","🧩 Mapa da Operação"],["check","☑ Pré-Implantação"],["trilha","🧭 Trilha do Treinamento"],["treino","🎓 Plano de Treinamento"],["cronograma","🗓 Linha do Tempo"],["sessoes","🎬 Execução"],["pend","🧩 Pendências"],["horas","⏱️ Horas"],["valid","✅ Validação"],["encerrar","🏁 Encerramento"],["espInt","📊 Espelho Interno"],["espCli","📈 Espelho do Cliente"],["diario","🧠 Diário"]];
+  const abas=[["resumo","📊 Resumo"],["pauta","🗒 Pauta Reunião"],["lev","👨‍💻 Levantamento c/ Desenvolvedor"],["diag","🔎 Diagnóstico"],["mapa","🧩 Mapa da Operação"],["check","☑ Pré-Implantação"],["trilha","🧭 Trilha do Treinamento"],["treino","🎓 Plano de Treinamento"],["cronograma","🗓 Linha do Tempo"],["sessoes","🎬 Execução"],["pend","🧩 Pendências"],["horas","⏱️ Horas"],["valid","✅ Validação"],["encerrar","🏁 Encerramento"],["espInt","📊 Espelho Interno"],["espCli","📈 Espelho do Cliente"]];
 
   const renderResumo=()=>{
     const eventos=(p.eventos||[]).slice(-6).reverse();
@@ -10808,6 +11109,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
   const [compForm,setCompForm]=useState(null);
   const salvarComp=()=>{
     if(!compForm.desc||!compForm.data){alert("Preencha a descrição e a data.");return;}
+    if(!jnPerguntar({data:compForm.data,hora:compForm.hora||"09:00",tipo:"Consultoria",desc:compForm.desc}))return;
     setCompromissos(prev=>[...prev,{id:uid(),desc:compForm.desc,obs:compForm.obs||"",data:compForm.data,hora:compForm.hora||"09:00",prioridade:compForm.prioridade||"Alta",status:"Pendente",tipo:"Consultoria",pedidoId:sel.id}]);
     setModal(null);showSavedGlobal("Adicionado à Agenda!");
   };
@@ -10890,6 +11192,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
 
   const saveAtend=()=>{
     if(!sel||!atendForm.assunto)return;
+    if(atendForm.proximaData&&!jnPerguntar({data:atendForm.proximaData,hora:atendForm.proximaHora||"09:00",tipo:"Consultoria",desc:`Consultoria — ${sel.clienteNome}`}))return;
     const dur=calcDuracao(atendForm.horaInicio,atendForm.horaFim)||Number(atendForm.duracao)||0;
     const rateAt=taxaHora(sel)>0?taxaHora(sel):num(atHora);
     const valAuto=Math.round(rateAt*dur*100)/100;
@@ -10987,6 +11290,41 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
       enviarDoc("mes",{mes:mesLancar,dia:diaLancar||22});
     } else showSavedGlobal(`Mensalidade ${fmtBRL(Number(sel.valor))} lançada!`);
   };
+
+  // ── FATURAMENTO DE PACOTE (valor fechado): total x faturado x falta ──
+  const pedidoEhPacote=(p)=>!!p&&!p.orcamento&&p.tipo!=="Fixo mensal"&&Number(p.valor)>0&&taxaHora(p)<=0;
+  const fatPacote=(p)=>{
+    const ids=new Set([p.financeiroId,...(p.atendimentos||[]).map(a=>a.financeiroId),...(p.medicoes||[]).filter(m=>m.status!=="Cancelado").map(m=>m.financeiroId),...(p.faturamentos||[]).map(f=>f.financeiroId)].filter(Boolean));
+    const recs=(finance||[]).filter(f=>ids.has(f.id)&&f.type==="receita");
+    const total=Number(p.valor)||0;
+    const faturado=Math.round(recs.reduce((s,f)=>s+Number(f.value||0),0)*100)/100;
+    const recebido=Math.round(recs.filter(f=>f.pago).reduce((s,f)=>s+Number(f.value||0),0)*100)/100;
+    return {total,faturado,recebido,falta:Math.max(0,Math.round((total-faturado)*100)/100),aReceber:Math.max(0,Math.round((faturado-recebido)*100)/100),excedeu:faturado>total+0.009,pct:total>0?Math.min(100,Math.round(faturado/total*100)):0,recs};
+  };
+  const [fatForm,setFatForm]=useState(null);
+  const abrirFat=()=>{if(!sel)return;const f=fatPacote(sel);const n=(sel.faturamentos||[]).length+1;setFatForm({valor:f.falta>0?String(f.falta):"",desc:`Parcela ${n}`,dataVencimento:"",formaPag:sel.formaPag||"PIX",mesCompetencia:String(sel.dataInicio||today).slice(0,7)});setModal("fat");};
+  const salvarFat=()=>{
+    if(!sel||!fatForm)return;
+    const v=num(fatForm.valor);
+    if(!(v>0)){alert("Informe um valor maior que zero.");return;}
+    const f=fatPacote(sel);
+    if(v>f.falta+0.009&&!window.confirm(`Esse valor (${fmtBRL(v)}) é maior que o que falta faturar (${fmtBRL(f.falta)}). Lançar mesmo assim?`))return;
+    if(!window.confirm(`Lançar ${fmtBRL(v)} no financeiro deste pacote?`))return;
+    const finId=uid();const fatId=uid();
+    const desc=(fatForm.desc||"").trim()||"Faturamento";
+    setFinance(prev=>[...prev,{id:finId,mesCompetencia:fatForm.mesCompetencia||String(sel.dataInicio||today).slice(0,7),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Pacote — ${sel.clienteNome} — ${sel.servico} — ${desc}`,value:v,date:today,dataVencimento:fatForm.dataVencimento||today,formaPag:fatForm.formaPag||"PIX",pago:false,category:"Consultoria",clientName:sel.clienteNome}]);
+    setConsultoria(prev=>prev.map(c=>c.id===sel.id?{...c,faturamentos:[...(c.faturamentos||[]),{id:fatId,data:today,valor:v,desc,financeiroId:finId}]}:c));
+    setFatForm(null);setModal(null);showSavedGlobal("Faturamento lançado!");
+  };
+  const removerFat=(fat)=>{
+    if(!sel)return;
+    const fin=(finance||[]).find(x=>x.id===fat.financeiroId);
+    if(fin&&fin.pago){alert("Esse faturamento já foi marcado como recebido. Desmarque o recebimento no Financeiro antes de remover.");return;}
+    if(!window.confirm("Remover este faturamento (e o lançamento dele no financeiro)?"))return;
+    setFinance(prev=>prev.filter(x=>x.id!==fat.financeiroId));
+    setConsultoria(prev=>prev.map(c=>c.id===sel.id?{...c,faturamentos:(c.faturamentos||[]).filter(x=>x.id!==fat.id)}:c));
+  };
+  const toggleRecebidoFat=(finId)=>setFinance(prev=>prev.map(x=>x.id===finId?{...x,pago:!x.pago}:x));
 
   const enviarWhatsApp=(p,tipo,med,extra)=>{
     const cli=clients.find(c=>c.id===p.clientId)||{};
@@ -11422,7 +11760,48 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           ))}
         </div>
 
-        <Tabs tabs={[{k:"hist",l:"📋 Histórico"},{k:"med",l:"📏 Medições"},{k:"dados",l:"⚙️ Dados"}]} active={subTab} set={setSubTab}/>
+        {pedidoEhPacote(sel)&&(()=>{const f=fatPacote(sel);return(
+          <div onClick={()=>setSubTab("fat")} style={{cursor:"pointer",background:"#F4EFE6",border:`1px solid ${C.areia}`,borderRadius:8,padding:"8px 12px",marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,fontSize:12}}>
+              <span>📦 <b>Pacote:</b> {fmtBRL(f.total)}</span><span style={{color:C.verde}}><b>Faturado:</b> {fmtBRL(f.faturado)}</span><span style={{color:f.falta>0?C.vermelho:C.verde}}><b>Falta faturar:</b> {fmtBRL(f.falta)}</span>
+            </div>
+            <div style={{height:6,background:C.linho,borderRadius:3,marginTop:6,overflow:"hidden"}}><div style={{width:`${f.pct}%`,height:"100%",background:C.verde}}/></div>
+          </div>);})()}
+        <Tabs tabs={[{k:"hist",l:"📋 Histórico"},{k:"fat",l:"💰 Faturamento"},{k:"med",l:"📏 Medições"},{k:"dados",l:"⚙️ Dados"}]} active={subTab} set={setSubTab}/>
+
+        {subTab==="fat"&&<div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {!(Number(sel.valor)>0)&&<div style={{textAlign:"center",padding:"16px",color:C.oliva,fontSize:12,fontStyle:"italic"}}>Informe o valor total (pacote) no pedido (botão ✎) para acompanhar o faturamento.</div>}
+          {Number(sel.valor)>0&&(()=>{
+            const f=fatPacote(sel);
+            const cartao=(l,v,cor)=>(<div key={l} style={{background:C.linho,borderRadius:6,padding:"8px 6px",textAlign:"center"}}><div style={{fontSize:8,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>{l}</div><div style={{fontSize:14,fontWeight:700,color:cor||C.cafe}}>{fmtBRL(v)}</div></div>);
+            const faturs=(sel.faturamentos||[]);
+            const idsFat=new Set(faturs.map(x=>x.financeiroId));
+            const outros=f.recs.filter(r=>!idsFat.has(r.id));
+            return<>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:6}}>
+                {cartao("Valor total",f.total)}{cartao("Faturado",f.faturado,C.verde)}{cartao("Recebido",f.recebido,C.verde)}{cartao("A receber",f.aReceber,f.aReceber>0?C.vermelho:C.verde)}{cartao("Falta faturar",f.falta,f.falta>0?C.vermelho:C.verde)}
+              </div>
+              <div style={{height:8,background:C.linho,borderRadius:4,overflow:"hidden"}}><div style={{width:`${f.pct}%`,height:"100%",background:C.verde}}/></div>
+              <div style={{fontSize:11,color:C.oliva}}>{f.pct}% do pacote faturado{f.excedeu?" — atenção: o faturado passou do valor total.":""}</div>
+              <div style={{display:"flex",justifyContent:"flex-end"}}><Btn sm onClick={abrirFat}>+ Lançar faturamento</Btn></div>
+              {faturs.length===0&&outros.length===0&&<div style={{textAlign:"center",padding:"14px",color:C.oliva,fontStyle:"italic",fontSize:12}}>Nenhum faturamento lançado ainda ✦</div>}
+              {[...faturs.map(x=>({k:"f",x,fin:(finance||[]).find(r=>r.id===x.financeiroId)})),...outros.map(r=>({k:"o",fin:r}))].filter(it=>it.fin).sort((a,b)=>String(b.fin.date||"").localeCompare(String(a.fin.date||""))).map(it=>{
+                const fin=it.fin;const venc=fin.dataVencimento||"";const vencido=!fin.pago&&venc&&venc<today;
+                return(<div key={fin.id} style={{padding:"9px 11px",background:C.branco,border:`1px solid ${C.areia}`,borderRadius:6,borderLeft:`3px solid ${C.verde}`}}>
+                  <div style={{display:"flex",justifyContent:"space-between",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+                    <span style={{fontSize:12,fontWeight:700,color:C.cafe}}>{it.k==="f"?it.x.desc:"Lançamento anterior"} <span style={{fontWeight:400,color:C.oliva}}>· {fmtDate(fin.date||venc)}{venc?` · venc. ${fmtDate(venc)}`:""}</span></span>
+                    <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                      <span style={{fontSize:12,fontWeight:700,color:C.verde}}>{fmtBRL(fin.value)}</span>
+                      <button onClick={()=>toggleRecebidoFat(fin.id)} style={{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:6,border:"none",cursor:"pointer",background:fin.pago?"#DDF0E6":vencido?"#FBE7E4":"#F0ECF6",color:fin.pago?"#1F7A4D":vencido?C.vermelho:C.oliva}}>{fin.pago?"✓ Recebido":vencido?"Vencido":"A receber"}</button>
+                      {it.k==="f"&&<button onClick={()=>removerFat(it.x)} style={{fontSize:11,background:"none",border:"none",cursor:"pointer",color:C.vermelho}}>✕</button>}
+                    </div>
+                  </div>
+                  {it.k==="o"&&<div style={{fontSize:11,color:C.oliva,marginTop:2}}>{fin.desc}</div>}
+                </div>);
+              })}
+            </>;
+          })()}
+        </div>}
 
         {subTab==="hist"&&<div style={{display:"flex",flexDirection:"column",gap:6}}>
           {(()=>{
@@ -11544,7 +11923,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
             <Sel label="Tipo de cobrança" value={form.tipoCobranca} onChange={v=>setForm(f=>({...f,tipoCobranca:v}))} options={TIPO_COBRANCA}/>
             <Sel label="Forma de pagamento" value={form.formaPag} onChange={v=>setForm(f=>({...f,formaPag:v}))} options={["PIX","Boleto","Transferência","Dinheiro","Cartão"]}/>
             {(form.tipoCobranca==="Por hora"||["Por medição","Pacote de horas"].includes(form.tipo))&&<Inp label="Valor por hora (R$)" type="number" value={form.valorHora} onChange={v=>setForm(f=>({...f,valorHora:v}))}/>}
-            {!["Por medição","Pacote de horas"].includes(form.tipo)&&<Inp label="Valor (R$)" type="number" value={form.valor} onChange={v=>setForm(f=>({...f,valor:v}))}/>}
+            {(!["Por medição","Pacote de horas"].includes(form.tipo)||form.tipoCobranca==="Pacote")&&<Inp label={form.tipoCobranca==="Pacote"?"Valor total do pacote (R$)":"Valor (R$)"} type="number" value={form.valor} onChange={v=>setForm(f=>({...f,valor:v}))}/>}
             {["Pacote de horas","Por medição"].includes(form.tipoCobranca)||form.tipoCobranca==="Pacote"?<Inp label="Horas contratadas" type="number" value={form.horasContratadas} onChange={v=>setForm(f=>({...f,horasContratadas:v}))}/>:null}
             <Inp label="Data de início" type="date" value={form.dataInicio} onChange={v=>setForm(f=>({...f,dataInicio:v}))}/>
             <Inp label="Data de término (vazio = indeterminado)" type="date" value={form.dataFim} onChange={v=>setForm(f=>({...f,dataFim:v}))}/>
@@ -11559,6 +11938,24 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           <Btn v="ghost" onClick={()=>setModal(null)}>Cancelar</Btn>
           <Btn v="ghost" onClick={()=>{savePedido();setTimeout(()=>sel&&gerarContrato(sel),300);}}>Salvar + Imprimir</Btn>
           <Btn onClick={savePedido}>{form.orcamento?"Salvar orçamento":"Salvar pedido"}</Btn>
+        </div>
+      </Modal>}
+
+      {modal==="fat"&&sel&&fatForm&&<Modal title="💰 Lançar faturamento do pacote" onClose={()=>{setFatForm(null);setModal(null);}}>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          {(()=>{const f=fatPacote(sel);return<div style={{background:C.linho,borderRadius:6,padding:"8px 12px",fontSize:12,display:"flex",gap:12,flexWrap:"wrap"}}><span>Pacote: <b>{fmtBRL(f.total)}</b></span><span>Já faturado: <b>{fmtBRL(f.faturado)}</b></span><span>Falta: <b style={{color:C.vermelho}}>{fmtBRL(f.falta)}</b></span></div>;})()}
+          <Inp label="Valor deste faturamento (R$)" type="number" value={fatForm.valor} onChange={v=>setFatForm(f=>({...f,valor:v}))}/>
+          <Inp label="Descrição" value={fatForm.desc} onChange={v=>setFatForm(f=>({...f,desc:v}))} placeholder="Ex: Parcela 1, Entrada, Dias 10 a 14/11"/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <Inp label="Data de vencimento" type="date" value={fatForm.dataVencimento} onChange={v=>setFatForm(f=>({...f,dataVencimento:v}))}/>
+            <Sel label="Forma de pagamento" value={fatForm.formaPag} onChange={v=>setFatForm(f=>({...f,formaPag:v}))} options={["PIX","Boleto","Transferência","Dinheiro","Cartão"]}/>
+          </div>
+          <Inp label="Competência (mês da venda do pacote)" type="month" value={fatForm.mesCompetencia||""} onChange={v=>setFatForm(f=>({...f,mesCompetencia:v}))}/>
+          <div style={{fontSize:11,color:C.oliva}}>Entra no Financeiro como receita "a receber". Marque como recebido quando o dinheiro cair.</div>
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}>
+          <Btn v="ghost" onClick={()=>{setFatForm(null);setModal(null);}}>Cancelar</Btn>
+          <Btn onClick={salvarFat}>💰 Lançar</Btn>
         </div>
       </Modal>}
 
@@ -11824,6 +12221,287 @@ const Projects = ({projects,setProjects}) => {
 };
 
 // ─── RELATÓRIOS ───────────────────────────────────────────────────────────────
+// ═══ DIÁRIO DE PROJETOS (caderno pessoal, fora dos projetos e fora do livro) ═══
+// Um diário por empresa/projeto; dentro dele, os registros de cada reunião/contato.
+const DIARIO_TIPOS_CONTATO=["Presencial","Online","Mensagem"];
+const DIARIO_STATUS=["Em andamento","Concluído"];
+const DiarioProjetos = ({registros=[],setRegistros,clients=[],implantacoes=[],projetosContinua=[]}) => {
+  const [selId,setSelId]=useState(null);
+  const [formD,setFormD]=useState(null);   // novo/editar diário
+  const [formR,setFormR]=useState(null);   // novo/editar registro
+  const [busca,setBusca]=useState("");
+  const [resumoAberto,setResumoAberto]=useState(false);
+  const diarios=registros.filter(d=>d&&Array.isArray(d.registros));
+  const legados=registros.filter(d=>d&&!Array.isArray(d.registros));
+  const sel=diarios.find(d=>d.id===selId)||null;
+  const FD=(k,v)=>setFormD(f=>({...f,[k]:v}));
+  const FR=(k,v)=>setFormR(f=>({...f,[k]:v}));
+  const empresasDisp=[...new Set([...clients.map(c=>c.name),...implantacoes.map(i=>i.empresa||i.clienteNome),...projetosContinua.map(x=>x.empresa||x.clienteNome)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const upd=(id,fn)=>setRegistros(prev=>(prev||[]).map(d=>d.id===id?fn(d):d));
+
+  // anotações do formato anterior (v118) viram registros dentro do diário da empresa (nada se perde)
+  useEffect(()=>{
+    if(!legados.length)return;
+    setRegistros(prev=>{
+      const lista=[...(prev||[])];
+      const antigos=lista.filter(d=>d&&!Array.isArray(d.registros));
+      if(!antigos.length)return prev;
+      const resto=lista.filter(d=>d&&Array.isArray(d.registros));
+      antigos.forEach(a=>{
+        const emp=a.empresa||"Sem empresa";
+        let d=resto.find(x=>x.empresa===emp);
+        if(!d){d={id:uid(),empresa:emp,projeto:"",dataInicio:a.data||today,dataFim:"",status:"Em andamento",balanco:"",registros:[]};resto.push(d);}
+        d.registros=[...d.registros,{id:a.id||uid(),origemId:a.origemId,data:a.data||today,tipo:"Presencial",objetivo:a.titulo||"",aconteceu:a.texto||"",percepcao:"",proximo:""}];
+      });
+      return resto;
+    });
+  },[legados.length]);
+
+  const antigosImpl=implantacoes.flatMap(i=>(i.diario||[]).map(d=>({d,i}))).filter(({d})=>!diarios.some(x=>x.registros.some(r=>r.origemId===d.id)));
+  const importar=()=>{
+    if(!antigosImpl.length)return;
+    if(!window.confirm(`Copiar ${antigosImpl.length} registro(s) que estavam dentro das implantações para este Diário? (Nada é apagado de lá.)`))return;
+    setRegistros(prev=>{
+      const lista=[...(prev||[])];
+      antigosImpl.forEach(({d,i})=>{
+        const emp=i.empresa||i.clienteNome||"Sem empresa";
+        let idx=lista.findIndex(x=>x&&Array.isArray(x.registros)&&x.empresa===emp);
+        if(idx<0){lista.push({id:uid(),empresa:emp,projeto:`Implantação${i.sistema?` — ${i.sistema}`:""}`,dataInicio:d.data||today,dataFim:"",status:"Em andamento",balanco:"",registros:[]});idx=lista.length-1;}
+        lista[idx]={...lista[idx],registros:[...lista[idx].registros,{id:uid(),origemId:d.id,data:d.data||today,tipo:"Presencial",objetivo:"",aconteceu:IS_DIARIO_PERGUNTAS.filter(([k])=>String(d[k]||"").trim()).map(([k,l])=>`${l}\n${d[k]}`).join("\n\n"),percepcao:"",proximo:""}]};
+      });
+      return lista;
+    });
+    showSavedGlobal("Registros copiados para o Diário!");
+  };
+
+  const novoDiario=()=>setFormD({empresa:"",projeto:"",dataInicio:today,status:"Em andamento"});
+  const salvarDiario=()=>{
+    if(!String(formD.empresa||"").trim()){alert("Informe o nome da empresa.");return;}
+    if(formD.id){upd(formD.id,d=>({...d,empresa:formD.empresa.trim(),projeto:formD.projeto||"",dataInicio:formD.dataInicio||d.dataInicio}));setFormD(null);}
+    else{const id=uid();setRegistros(prev=>[...(prev||[]),{id,empresa:formD.empresa.trim(),projeto:formD.projeto||"",dataInicio:formD.dataInicio||today,dataFim:"",status:"Em andamento",balanco:"",registros:[]}]);setFormD(null);setSelId(id);}
+    showSavedGlobal("Diário salvo!");
+  };
+  const excluirDiario=(d)=>{if(window.confirm(`Excluir o diário de "${d.empresa}" com todos os ${d.registros.length} registro(s)? Não dá para desfazer.`)){setRegistros(prev=>(prev||[]).filter(x=>x.id!==d.id));setSelId(null);}};
+  const novoReg=()=>setFormR({data:today,tipo:"Presencial",objetivo:"",aconteceu:"",percepcao:"",proximo:""});
+  const salvarReg=()=>{
+    if(!String(formR.aconteceu||"").trim()&&!String(formR.objetivo||"").trim()){alert("Preencha pelo menos o objetivo ou o que aconteceu.");return;}
+    upd(sel.id,d=>formR.id?{...d,registros:d.registros.map(r=>r.id===formR.id?{...r,...formR}:r)}:{...d,registros:[...d.registros,{...formR,id:uid()}]});
+    setFormR(null);showSavedGlobal("Registro salvo!");
+  };
+  const excluirReg=(r)=>{if(window.confirm("Excluir este registro?"))upd(sel.id,d=>({...d,registros:d.registros.filter(x=>x.id!==r.id)}));};
+  const concluir=()=>upd(sel.id,d=>d.status==="Concluído"?{...d,status:"Em andamento",dataFim:""}:{...d,status:"Concluído",dataFim:today});
+
+  const campoReg=(r)=>[["Objetivo",r.objetivo],["O que aconteceu",r.aconteceu],["Percepção da consultora",r.percepcao],["Próximo passo",r.proximo]].filter(([,v])=>String(v||"").trim());
+  const imprimirResumo=(d)=>{
+    const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    const regs=d.registros.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data)));
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Resumo — ${e(d.empresa)}</title><style>body{font-family:Georgia,serif;max-width:760px;margin:0 auto;padding:30px;color:#2C1810;line-height:1.6}h1{font-size:22px;margin:0 0 4px}h2{font-size:14px;margin:18px 0 6px;color:#6B4530;border-bottom:1px solid #E2DCD3;padding-bottom:3px}.sub{font-size:12px;color:#777;margin-bottom:14px}.reg{border-left:3px solid #C9A063;padding:4px 12px;margin:12px 0;page-break-inside:avoid}.reg b{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#6B4530}.pre{white-space:pre-wrap;font-size:13px;margin:0 0 6px}</style></head><body>
+    <h1>Diário do projeto — ${e(d.empresa)}</h1><div class="sub">${e(d.projeto)}${d.projeto?" · ":""}Início: ${fmtDate(d.dataInicio)}${d.dataFim?` · Fim: ${fmtDate(d.dataFim)}`:""} · ${regs.length} registro(s) · Uso interno</div>
+    ${d.balanco?`<h2>Balanço geral</h2><div class="pre">${e(d.balanco)}</div>`:""}
+    <h2>Linha do tempo</h2>
+    ${regs.map(r=>`<div class="reg"><div><b>${fmtDate(r.data)} · ${e(r.tipo)}</b></div>${campoReg(r).map(([l,v])=>`<div style="font-size:11px;color:#777;margin-top:4px">${l}</div><div class="pre">${e(v)}</div>`).join("")}</div>`).join("")}
+    </body></html>`;
+    evAbrirImprimir(html);
+  };
+
+  const cab=(
+    <div style={{marginBottom:14}}>
+      <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>🧠 Diário de Projetos</div>
+      <div style={{fontSize:12,color:C.oliva,marginTop:4}}>Seu caderno interno: um diário por empresa, com o registro de cada reunião. É só seu — não aparece em documentos do cliente e não tem relação com o livro.</div>
+    </div>);
+
+  // ── tela do diário aberto ──
+  if(sel){
+    const regs=sel.registros.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
+    const porTipo=DIARIO_TIPOS_CONTATO.map(t=>[t,sel.registros.filter(r=>r.tipo===t).length]).filter(([,n])=>n>0);
+    const ultimoProx=regs.find(r=>String(r.proximo||"").trim());
+    return(
+      <div className="fade" style={{padding:16,maxWidth:900}}>
+        <button onClick={()=>{setSelId(null);setResumoAberto(false);}} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,color:C.oliva,padding:0,marginBottom:8}}>← Todos os diários</button>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"flex-start",marginBottom:12}}>
+          <div>
+            <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:26,fontStyle:"italic",color:C.cafe}}>{sel.empresa}</div>
+            <div style={{fontSize:12,color:C.oliva}}>{sel.projeto?`${sel.projeto} · `:""}Início: <b>{fmtDate(sel.dataInicio)}</b>{sel.dataFim?<> · Fim: <b>{fmtDate(sel.dataFim)}</b></>:null} · <span style={{fontWeight:700,color:sel.status==="Concluído"?C.verde:C.cafe}}>{sel.status}</span></div>
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            <Btn sm onClick={novoReg}>+ Novo registro</Btn>
+            <Btn sm v="ghost" onClick={()=>setResumoAberto(v=>!v)}>📋 Resumo do projeto</Btn>
+            <Btn sm v="ghost" onClick={()=>imprimirResumo(sel)}>🖨 Imprimir</Btn>
+            <Btn sm v="ghost" onClick={()=>setFormD({...sel})}>✎</Btn>
+            <Btn sm v="ghost" onClick={concluir}>{sel.status==="Concluído"?"↩ Reabrir":"✓ Concluir projeto"}</Btn>
+          </div>
+        </div>
+        {resumoAberto&&<div style={{background:"#FBF6EC",border:`1px solid ${C.areia}`,borderRadius:8,padding:"12px 14px",marginBottom:14}}>
+          <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>Visão geral</div>
+          <div style={{fontSize:12,color:C.cafe,marginBottom:8}}>{sel.registros.length} registro(s){porTipo.length?` — ${porTipo.map(([t,n])=>`${n} ${t.toLowerCase()}`).join(", ")}`:""}. {sel.dataFim?`Duração: ${fmtDate(sel.dataInicio)} a ${fmtDate(sel.dataFim)}.`:"Projeto em andamento."}</div>
+          {ultimoProx&&<div style={{fontSize:12,color:C.oliva,marginBottom:8}}><b>Último próximo passo registrado ({fmtDate(ultimoProx.data)}):</b> {ultimoProx.proximo}</div>}
+          <Inp label="Balanço geral (como foi no geral, o que levar para os próximos atendimentos)" rows={6} value={sel.balanco||""} onChange={v=>upd(sel.id,d=>({...d,balanco:v}))} placeholder="Escreva aqui a conclusão do projeto. Salva automaticamente."/>
+        </div>}
+        {regs.length===0&&<div style={{background:C.linho,borderRadius:8,padding:"24px 16px",textAlign:"center",color:C.oliva,fontSize:13}}>Nenhum registro ainda. Clique em "+ Novo registro" depois de cada reunião ou contato.</div>}
+        {regs.map(r=>(
+          <div key={r.id} style={{background:"#fff",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${C.dourado}`,borderRadius:8,padding:"12px 14px",marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginBottom:6}}>
+              <div style={{fontSize:12,color:C.cafe,fontWeight:700}}>{fmtDate(r.data)} <span style={{fontWeight:400,color:C.oliva}}>· {r.tipo}</span></div>
+              <div style={{display:"flex",gap:6}}><Btn sm v="ghost" onClick={()=>setFormR({...r})}>✎</Btn><Btn sm v="ghost" onClick={()=>excluirReg(r)}>🗑</Btn></div>
+            </div>
+            {campoReg(r).map(([l,v])=>(<div key={l} style={{marginBottom:6}}><div style={{fontSize:10,fontWeight:700,letterSpacing:"0.8px",textTransform:"uppercase",color:C.oliva}}>{l}</div><div style={{fontSize:13,color:C.cafe,whiteSpace:"pre-wrap",lineHeight:1.5}}>{v}</div></div>))}
+          </div>))}
+        <div style={{marginTop:18}}><Btn sm v="ghost" onClick={()=>excluirDiario(sel)}>🗑 Excluir este diário</Btn></div>
+        {formR&&<Modal wide title={formR.id?"✎ Editar registro":"📝 Novo registro"} onClose={()=>setFormR(null)}>
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <Inp label="Data (quando aconteceu)" type="date" value={formR.data} onChange={v=>FR("data",v)}/>
+              <Sel label="Tipo de contato" value={formR.tipo} onChange={v=>FR("tipo",v)} options={DIARIO_TIPOS_CONTATO}/>
+            </div>
+            <Inp label="Objetivo (o que você foi trabalhar)" rows={2} value={formR.objetivo} onChange={v=>FR("objetivo",v)}/>
+            <Inp label="O que aconteceu (resumo da atuação)" rows={5} value={formR.aconteceu} onChange={v=>FR("aconteceu",v)}/>
+            <Inp label="Percepção da consultora (o que você observou)" rows={4} value={formR.percepcao} onChange={v=>FR("percepcao",v)}/>
+            <Inp label="Próximo passo (o que precisa acontecer depois)" rows={3} value={formR.proximo} onChange={v=>FR("proximo",v)}/>
+          </div>
+          <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setFormR(null)}>Cancelar</Btn><Btn onClick={salvarReg}>💾 Salvar registro</Btn></div>
+        </Modal>}
+        {formD&&<Modal title="✎ Editar diário" onClose={()=>setFormD(null)}>
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <Inp label="Empresa" value={formD.empresa} onChange={v=>FD("empresa",v)}/>
+            <Inp label="Projeto (opcional)" value={formD.projeto} onChange={v=>FD("projeto",v)}/>
+            <Inp label="Data de início" type="date" value={formD.dataInicio} onChange={v=>FD("dataInicio",v)}/>
+          </div>
+          <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setFormD(null)}>Cancelar</Btn><Btn onClick={salvarDiario}>💾 Salvar</Btn></div>
+        </Modal>}
+      </div>);
+  }
+
+  // ── lista de diários ──
+  const lista=diarios.filter(d=>!busca||(`${d.empresa} ${d.projeto} ${d.registros.map(r=>`${r.objetivo} ${r.aconteceu} ${r.percepcao} ${r.proximo}`).join(" ")}`).toLowerCase().includes(busca.toLowerCase())).sort((a,b)=>(a.status===b.status?0:a.status==="Em andamento"?-1:1)||String(b.dataInicio).localeCompare(String(a.dataInicio)));
+  return(
+    <div className="fade" style={{padding:16,maxWidth:900}}>
+      {cab}
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12,alignItems:"center"}}>
+        <Btn onClick={novoDiario}>+ Novo diário (projeto)</Btn>
+        <input value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Buscar em todos os diários..." style={{flex:1,minWidth:160,padding:"8px 10px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
+      </div>
+      {antigosImpl.length>0&&<div style={{background:"#FFF6E0",border:"1px solid #E8D5A0",borderRadius:8,padding:"10px 12px",marginBottom:12,fontSize:12,color:C.cafe}}>
+        Há <b>{antigosImpl.length}</b> registro(s) do diário antigo que estavam dentro das implantações. <Btn sm v="ghost" onClick={importar}>Copiar para cá</Btn>
+      </div>}
+      {lista.length===0&&<div style={{background:C.linho,borderRadius:8,padding:"24px 16px",textAlign:"center",color:C.oliva,fontSize:13,lineHeight:1.6}}>Nenhum diário ainda.<br/>Quando entrar um projeto novo, clique em "+ Novo diário (projeto)" e depois vá registrando as reuniões.</div>}
+      {lista.map(d=>{const ult=d.registros.reduce((m,r)=>String(r.data)>m?String(r.data):m,"");return(
+        <div key={d.id} onClick={()=>setSelId(d.id)} style={{cursor:"pointer",background:"#fff",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${d.status==="Concluído"?C.verde:C.dourado}`,borderRadius:8,padding:"12px 14px",marginBottom:10}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
+            <div style={{fontSize:15,fontWeight:700,color:C.cafe}}>{d.empresa}{d.projeto?<span style={{fontWeight:400,color:C.oliva}}> · {d.projeto}</span>:null}</div>
+            <span style={{fontSize:11,fontWeight:700,color:d.status==="Concluído"?C.verde:C.oliva}}>{d.status}</span>
+          </div>
+          <div style={{fontSize:12,color:C.oliva,marginTop:3}}>Início {fmtDate(d.dataInicio)}{d.dataFim?` · Fim ${fmtDate(d.dataFim)}`:""} · {d.registros.length} registro(s){ult?` · último em ${fmtDate(ult)}`:""}</div>
+        </div>);})}
+      {formD&&!formD.id&&<Modal title="🧠 Novo diário" onClose={()=>setFormD(null)}>
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          <div><Inp label="Empresa" value={formD.empresa} list="diario-emp-lista" onChange={v=>FD("empresa",v)} placeholder="Escolha ou escreva (ex: Ecotec)"/><datalist id="diario-emp-lista">{empresasDisp.map(e=><option key={e} value={e}/>)}</datalist></div>
+          <Inp label="Projeto (opcional)" value={formD.projeto} onChange={v=>FD("projeto",v)} placeholder="Ex: Implantação do sistema"/>
+          <Inp label="Data de início do projeto" type="date" value={formD.dataInicio} onChange={v=>FD("dataInicio",v)}/>
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setFormD(null)}>Cancelar</Btn><Btn onClick={salvarDiario}>💾 Criar diário</Btn></div>
+      </Modal>}
+    </div>);
+};
+
+// ═══ RELATÓRIO DE VENDAS (por frente: Consultoria / Artesanato / Obras) — usa a COMPETÊNCIA ═══
+const REL_MESES_NOME=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const relMesLabel=(ym)=>{const [a,m]=String(ym).split("-");return `${REL_MESES_NOME[Number(m)-1]||m} de ${a}`;};
+const relMesCurto=(ym)=>{const [a,m]=String(ym).split("-");return `${(REL_MESES_NOME[Number(m)-1]||m).slice(0,3)}/${String(a).slice(2)}`;};
+const relAddMes=(ym,n)=>{const [a,m]=String(ym).split("-").map(Number);const d=new Date(a,m-1+n,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;};
+const RelVendas = ({linha,finance=[],orders=[],consultoria=[],projetosContinua=[],orcamentos=[],obras=[],implantacoes=[]}) => {
+  const [mes,setMes]=useState(today.slice(0,7));
+  const real=finance.filter(f=>!f.isTransferencia&&(f.tipoNegocio||"Artesanato")===linha);
+  const rec=real.filter(f=>f.type==="receita");
+  const desp=real.filter(f=>f.type==="despesa");
+  const valorL=f=>Number(f.valorOriginal||f.value||0);
+  const soma=(l,fn)=>Math.round(l.reduce((s,f)=>s+fn(f),0)*100)/100;
+  const dadosMes=(ym)=>{
+    const r=rec.filter(f=>mesCompetenciaDe(f)===ym);const d=desp.filter(f=>mesCompetenciaDe(f)===ym);
+    return {ym,r,d,vendido:soma(r,valorL),recebido:soma(r.filter(f=>f.pago),vef),aReceber:soma(r.filter(f=>!f.pago),valorL),gasto:soma(d,valorL),gastoPago:soma(d.filter(f=>f.pago),vef),aPagar:soma(d.filter(f=>!f.pago),valorL)};
+  };
+  const m=dadosMes(mes);
+  const evolucao=Array.from({length:12},(_,i)=>dadosMes(relAddMes(mes,i-11)));
+  const maxEv=Math.max(1,...evolucao.map(x=>Math.max(x.vendido,x.gasto)));
+  const mesAtual=today.slice(0,7);
+  const abertosRec=rec.filter(f=>!f.pago),abertosDesp=desp.filter(f=>!f.pago);
+  const projMeses=Array.from({length:7},(_,i)=>relAddMes(mesAtual,i));
+  const venc=f=>String(f.dataVencimento||f.date||"").slice(0,7);
+  const atrasoRec=soma(abertosRec.filter(f=>venc(f)<mesAtual),valorL),atrasoDesp=soma(abertosDesp.filter(f=>venc(f)<mesAtual),valorL);
+  const proj=projMeses.map(ym=>({ym,entra:soma(abertosRec.filter(f=>venc(f)===ym),valorL),sai:soma(abertosDesp.filter(f=>venc(f)===ym),valorL)}));
+  const depois=relAddMes(mesAtual,7);
+  const alemRec=soma(abertosRec.filter(f=>venc(f)>=depois),valorL),alemDesp=soma(abertosDesp.filter(f=>venc(f)>=depois),valorL);
+  const noMes=(d)=>String(d||"").slice(0,7)===mes;
+  let blocos=[];
+  if(linha==="Consultoria"){
+    const orcA=[
+      ...orcamentos.filter(o=>o.orcamento&&o.orcamento.status==="Aprovado"&&noMes(o.orcamento.dataResposta)).map(o=>({nome:o.clienteNome,titulo:o.titulo||"Orçamento",data:o.orcamento.dataResposta,valor:(()=>{try{return pcCalcOrcamento({...pcOrcDefault(),...o.orcamento}).final;}catch(e){return 0;}})()})),
+      ...projetosContinua.filter(x=>x.orcamento&&x.orcamento.status==="Aprovado"&&noMes(x.orcamento.dataResposta)).map(x=>({nome:x.clienteNome,titulo:`Projeto CONTÍNUA — ${x.nome}`,data:x.orcamento.dataResposta,valor:Number(x.valor)||0}))
+    ];
+    const fech=[
+      ...projetosContinua.filter(x=>x.status!=="Cancelado"&&noMes(x.dataInicio)).map(x=>({nome:x.clienteNome,titulo:`Projeto CONTÍNUA — ${x.nome}`,data:x.dataInicio,valor:Number(x.valor)||0})),
+      ...consultoria.filter(x=>!x.orcamento&&x.status!=="Cancelado"&&noMes(x.dataInicio)).map(x=>({nome:x.clienteNome,titulo:`Pedido — ${x.servico||""}`,data:x.dataInicio,valor:Number(x.valor)||0})),
+      ...implantacoes.filter(x=>x.status!=="Cancelada"&&noMes(x.dataInicio||x.criadoEm)).map(x=>({nome:x.empresa||x.clienteNome,titulo:`Implantação — ${x.sistema||""}`,data:x.dataInicio||x.criadoEm,valor:null}))
+    ];
+    blocos=[["📋 Orçamentos aprovados no mês",orcA],["🤝 Projetos e pedidos fechados no mês",fech]];
+  } else if(linha==="Obras"){
+    const env=obras.filter(o=>noMes(o.dataOrcamento)).map(o=>({nome:o.clienteNome,titulo:o.tipo||"Obra",data:o.dataOrcamento,valor:Number(o.valor)||0}));
+    const apr=obras.filter(o=>noMes(o.dataAprovacao)).map(o=>({nome:o.clienteNome,titulo:o.tipo||"Obra",data:o.dataAprovacao,valor:Number(o.valor)||0}));
+    blocos=[["📋 Orçamentos de obra feitos no mês",env],["✅ Obras aprovadas no mês",apr]];
+  } else {
+    const ped=orders.filter(o=>noMes(o.dataCompra)).map(o=>({nome:o.client,titulo:`Pedido ${o.id||""}`,data:o.dataCompra,valor:null}));
+    blocos=[["🧶 Pedidos feitos no mês",ped]];
+  }
+  const cartao=(l,v,cor)=>(<div style={{background:C.linho,borderRadius:8,padding:"10px 8px",textAlign:"center"}}><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>{l}</div><div style={{fontSize:17,fontWeight:700,color:cor||C.cafe}}>{typeof v==="number"?fmtBRL(v):v}</div></div>);
+  const titulo={Consultoria:"💼 Relatório de vendas — Consultoria",Obras:"🏗️ Relatório de vendas — Obras",Artesanato:"🧶 Relatório de vendas — Artesanato"}[linha]||"Relatório de vendas";
+  return(
+    <div className="fade" style={{padding:16,maxWidth:1000}}>
+      <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>{titulo}</div>
+      <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Conta pela <b>competência</b>: o mês em que a venda foi fechada (ou o gasto aconteceu), não o mês em que o dinheiro entra ou sai.</div>
+      <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:14}}>
+        <Btn sm v="ghost" onClick={()=>setMes(relAddMes(mes,-1))}>◀</Btn>
+        <input type="month" value={mes} onChange={e=>e.target.value&&setMes(e.target.value)} style={{padding:"7px 10px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
+        <Btn sm v="ghost" onClick={()=>setMes(relAddMes(mes,1))}>▶</Btn>
+        <b style={{color:C.cafe}}>{relMesLabel(mes)}</b>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8,marginBottom:6}}>
+        {cartao("Vendido no mês",m.vendido,C.verde)}{cartao("Já recebido",m.recebido,C.verde)}{cartao("A receber",m.aReceber,m.aReceber>0?C.vermelho:C.verde)}{cartao("Gastos do mês",m.gasto)}{cartao("A pagar",m.aPagar,m.aPagar>0?C.vermelho:C.verde)}{cartao("Resultado (venda − gasto)",m.vendido-m.gasto,m.vendido-m.gasto>=0?C.verde:C.vermelho)}
+      </div>
+      <div style={{fontSize:11,color:C.oliva,marginBottom:16}}>"Já recebido" e "A receber" são as parcelas das vendas deste mês, mesmo que caiam em meses diferentes.</div>
+      {blocos.map(([t,l])=>(
+        <div key={t} style={{marginBottom:16}}>
+          <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>{t} — {l.length}{l.some(x=>x.valor!=null)?` · ${fmtBRL(l.reduce((s,x)=>s+(Number(x.valor)||0),0))}`:""}</div>
+          {l.length===0?<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhum neste mês.</div>:
+            <div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,overflow:"hidden"}}>{l.map((x,i)=>(<div key={i} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"7px 10px",borderBottom:i<l.length-1?`1px solid ${C.linho}`:"none",fontSize:12}}><span><b>{x.nome||"—"}</b> · {x.titulo} <span style={{color:C.oliva}}>({fmtDate(x.data)})</span></span><span style={{fontWeight:700,color:C.verde}}>{x.valor!=null&&x.valor>0?fmtBRL(x.valor):""}</span></div>))}</div>}
+        </div>))}
+      <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>💰 Vendas com competência em {relMesLabel(mes)} ({m.r.length} lançamento(s))</div>
+      {m.r.length===0?<div style={{fontSize:12,color:C.oliva,fontStyle:"italic",marginBottom:16}}>Nenhum lançamento de receita com esta competência.</div>:
+        <div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,overflow:"hidden",marginBottom:16}}>
+          {m.r.slice().sort((a,b)=>String(a.dataVencimento||a.date).localeCompare(String(b.dataVencimento||b.date))).map((f,i)=>(<div key={f.id||i} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"7px 10px",borderBottom:`1px solid ${C.linho}`,fontSize:12,flexWrap:"wrap"}}>
+            <span style={{flex:1,minWidth:180}}>{f.desc}{f.clientName?<span style={{color:C.oliva}}> · {f.clientName}</span>:null}</span>
+            <span style={{color:C.oliva}}>venc. {fmtDate(f.dataVencimento||f.date)}</span>
+            <span style={{fontWeight:700,color:C.verde}}>{fmtBRL(valorL(f))}</span>
+            <span style={{fontSize:10,fontWeight:700,padding:"1px 8px",borderRadius:6,background:f.pago?"#DDF0E6":"#F0ECF6",color:f.pago?"#1F7A4D":C.oliva}}>{f.pago?"✓ Recebido":"A receber"}</span>
+          </div>))}
+        </div>}
+      <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>📈 Evolução das vendas (12 meses até {relMesCurto(mes)})</div>
+      <div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,padding:"10px 12px",marginBottom:16}}>
+        {evolucao.map(x=>(<div key={x.ym} style={{display:"grid",gridTemplateColumns:"64px 1fr 110px",gap:8,alignItems:"center",marginBottom:4,fontSize:11,cursor:"pointer"}} onClick={()=>setMes(x.ym)}>
+          <span style={{color:x.ym===mes?C.cafe:C.oliva,fontWeight:x.ym===mes?700:400}}>{relMesCurto(x.ym)}</span>
+          <div><div style={{height:8,background:C.verde,borderRadius:3,width:`${Math.round(x.vendido/maxEv*100)}%`,minWidth:x.vendido>0?2:0}}/><div style={{height:5,marginTop:2,background:"#C9A063",borderRadius:3,width:`${Math.round(x.gasto/maxEv*100)}%`,minWidth:x.gasto>0?2:0}}/></div>
+          <span style={{textAlign:"right"}}>{fmtBRL(x.vendido)}</span>
+        </div>))}
+        <div style={{fontSize:10,color:C.oliva,marginTop:6}}>Barra verde = vendido (competência) · barra dourada = gastos · clique num mês para abrir.</div>
+      </div>
+      <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>🔮 Projeção: o que ainda está em aberto, por mês de vencimento</div>
+      <div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,overflow:"hidden",marginBottom:10}}>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,padding:"6px 10px",fontSize:9,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,fontWeight:700,background:C.linho}}><div>Mês</div><div style={{textAlign:"right"}}>A receber</div><div style={{textAlign:"right"}}>A pagar</div><div style={{textAlign:"right"}}>Saldo</div></div>
+        {[{l:"Atrasado",entra:atrasoRec,sai:atrasoDesp},...proj.map(x=>({l:relMesCurto(x.ym),entra:x.entra,sai:x.sai})),{l:"Depois",entra:alemRec,sai:alemDesp}].map((x,i)=>(<div key={i} style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,padding:"6px 10px",fontSize:12,borderTop:`1px solid ${C.linho}`}}><div>{x.l}</div><div style={{textAlign:"right",color:C.verde}}>{fmtBRL(x.entra)}</div><div style={{textAlign:"right",color:C.vermelho}}>{fmtBRL(x.sai)}</div><div style={{textAlign:"right",fontWeight:700,color:x.entra-x.sai>=0?C.verde:C.vermelho}}>{fmtBRL(x.entra-x.sai)}</div></div>))}
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,padding:"7px 10px",fontSize:12,fontWeight:700,borderTop:`2px solid ${C.areia}`,background:C.linho}}><div>Total em aberto</div><div style={{textAlign:"right",color:C.verde}}>{fmtBRL(soma(abertosRec,valorL))}</div><div style={{textAlign:"right",color:C.vermelho}}>{fmtBRL(soma(abertosDesp,valorL))}</div><div style={{textAlign:"right"}}>{fmtBRL(soma(abertosRec,valorL)-soma(abertosDesp,valorL))}</div></div>
+      </div>
+      <div style={{fontSize:11,color:C.oliva}}>Lançamentos antigos, sem competência informada, contam pelo mês da data do lançamento. Para corrigir um, abra o lançamento no Financeiro (✎) e ajuste o campo Competência.</div>
+    </div>);
+};
+
 const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],personalDespesas=[]}) => {
   const [per,setPer]=useState("geral");
   const [mes,setMes]=useState(today.slice(0,7));
@@ -12261,6 +12939,11 @@ const Config = ({config,setConfig,frases,setFrases,banners,setBanners,depoimento
       const r=mergePorId(reg.get(),dados[k]);
       if(r.add){reg.set(r.lista);extra.push(`${r.add} em ${k}`);}
     });
+    // Página Hoje: acrescenta só os dias que ainda não existem
+    if(dados&&dados.notasDia&&typeof dados.notasDia==="object"&&!Array.isArray(dados.notasDia)&&_registro.notasDia){
+      const atual=_registro.notasDia.get()||{};const novos=Object.keys(dados.notasDia).filter(d=>!atual[d]);
+      if(novos.length){_registro.notasDia.set({...dados.notasDia,...atual});extra.push(`${novos.length} dia(s) em notasDia`);}
+    }
     resumo.extra=extra;
     setRestoreResumo(resumo);
     showSavedGlobal("Restauração concluída!");
@@ -13511,6 +14194,69 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
     <div style="font-size:11.5px;margin-bottom:8px">As fotos abaixo mostram o que será feito. <b>O que não aparece nas fotos nem na descrição dos serviços não está incluso</b> e será orçado à parte.</div></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px">${fs.map((f,i)=>`<div style="width:calc(50% - 5px);border:1px solid #E2DCD3;border-radius:6px;padding:6px;box-sizing:border-box;page-break-inside:avoid"><img src="${f.src}" style="width:100%;max-height:230px;object-fit:contain;border-radius:4px"><div style="font-size:11px;margin-top:4px"><b>Foto ${i+1}${f.servico?` — ${f.servico}`:""}</b>${f.legenda?`<br>${String(f.legenda).replace(/</g,"&lt;")}`:""}</div></div>`).join("")}</div>`;
   };
+  // ── fotos de cada serviço lançado (execução) — registro "srv_<id do serviço>" em obrasFotos ──
+  const [fotoServId,setFotoServId]=useState(null);
+  const [fotoServBusy,setFotoServBusy]=useState(false);
+  const fotosDoServico=(sid)=>{
+    const r=(obrasFotos||[]).find(x=>x&&x.id==="srv_"+sid);
+    if(!r)return [];
+    return (r.photos||[]).map((src,i)=>({src,legenda:(r.legendas||[])[i]||""}));
+  };
+  const gravarFotosServico=(obraId,sid,lista)=>{
+    if(!setObrasFotos)return;
+    setObrasFotos(prev=>{
+      const outros=(prev||[]).filter(x=>x&&x.id!=="srv_"+sid);
+      if(!lista.length)return outros;
+      return [...outros,{id:"srv_"+sid,obraId,photos:lista.map(f=>f.src),legendas:lista.map(f=>f.legenda||"")}];
+    });
+  };
+  const addFotosServico=async(obraId,sid,files)=>{
+    const arq=Array.from(files||[]).filter(f=>f&&/^image\//.test(f.type));
+    if(!arq.length)return;
+    const atual=fotosDoServico(sid);
+    if(atual.length+arq.length>12){alert("Máximo de 12 fotos por serviço.");return;}
+    setFotoServBusy(true);
+    try{
+      const novas=[];
+      for(const f of arq){const src=await readFile(f);novas.push({src,legenda:""});}
+      gravarFotosServico(obraId,sid,[...atual,...novas]);
+    }catch(e){alert("Não consegui ler uma das fotos. Tente de novo.");}
+    setFotoServBusy(false);
+  };
+  const legendaFotoServico=(obraId,sid,i,v)=>gravarFotosServico(obraId,sid,fotosDoServico(sid).map((f,j)=>j===i?{...f,legenda:v}:f));
+  const removerFotoServico=(obraId,sid,i)=>{if(window.confirm("Remover esta foto?"))gravarFotosServico(obraId,sid,fotosDoServico(sid).filter((_,j)=>j!==i));};
+  const servFotosHtml=(sid)=>{
+    const fs=fotosDoServico(sid).filter(f=>f.src&&String(f.src).startsWith("data:image"));
+    if(!fs.length)return "";
+    return `<div style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 14px">${fs.map((f,i)=>`<div style="width:calc(50% - 5px);border:1px solid #E2DCD3;border-radius:6px;padding:6px;box-sizing:border-box;page-break-inside:avoid"><img src="${f.src}" style="width:100%;max-height:260px;object-fit:contain;border-radius:4px"><div style="font-size:11px;margin-top:4px"><b>Foto ${i+1}</b>${f.legenda?` — ${String(f.legenda).replace(/</g,"&lt;")}`:""}</div></div>`).join("")}</div>`;
+  };
+  const servBloco=(o,s,n)=>{
+    const med=s.medicaoId?(o.medicoes||[]).findIndex(m=>m.id===s.medicaoId)+1:0;
+    return `<div style="page-break-inside:avoid;margin-bottom:6px"><div style="font-size:13px;font-weight:800;color:#6B4530;margin-top:14px">${n}. ${String(s.descricao||"Serviço").replace(/</g,"&lt;")}</div>
+    <div style="font-size:12px;margin:3px 0"><b>Data:</b> ${fmtDate(s.data)}${Number(s.qtd)>0?` &nbsp;|&nbsp; <b>Quantidade:</b> ${s.qtd} ${obUnidLabel(s.unidade)}`:""}${Number(s.valor)>0?` &nbsp;|&nbsp; <b>Valor:</b> ${fmtBRL(s.valor)}`:""}${med>0?` &nbsp;|&nbsp; <b>Medição:</b> ${med}`:""}</div></div>${servFotosHtml(s.id)}`;
+  };
+  const gerarServicoDoc=(o,s)=>{
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Serviço — ${o.clienteNome}</title><style>${obDocStyles}</style></head><body>
+    ${obHdr(o,obras,"Registro de Serviço Executado",config)}
+    <div class="box"><b>Cliente:</b> ${o.clienteNome}${o.endereco?`<br><b>Endereço:</b> ${o.endereco}`:""}</div>
+    ${servBloco(o,s,1)}
+    <div class="ass"><div class="ass-box"><b>${configObras.nomeAssinatura||configObras.nome||"Marcelo Lobui"}</b>Prestador de Serviço</div><div class="ass-box"><b>${o.clienteNome}</b>De acordo (cliente)</div></div>
+    <div class="tagline">${configObras.frase||"Construindo com as mãos, realizando sonhos."}</div>
+    ${obRodape(config)}</body></html>`;
+    obAbrirImprimir(html);
+  };
+  const gerarServicosDoc=(o)=>{
+    const lista=(o.servicos||[]).slice().sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Serviços — ${o.clienteNome}</title><style>${obDocStyles}</style></head><body>
+    ${obHdr(o,obras,"Serviços Executados",config)}
+    <div class="box"><b>Cliente:</b> ${o.clienteNome}${o.endereco?`<br><b>Endereço:</b> ${o.endereco}`:""}</div>
+    ${lista.map((s,i)=>servBloco(o,s,i+1)).join("")}
+    <div class="total-box">TOTAL LANÇADO: ${fmtBRL(totalServicos(o))}</div>
+    <div class="ass"><div class="ass-box"><b>${configObras.nomeAssinatura||configObras.nome||"Marcelo Lobui"}</b>Prestador de Serviço</div><div class="ass-box"><b>${o.clienteNome}</b>De acordo (cliente)</div></div>
+    <div class="tagline">${configObras.frase||"Construindo com as mãos, realizando sonhos."}</div>
+    ${obRodape(config)}</body></html>`;
+    obAbrirImprimir(html);
+  };
   const obEscopoPagtoHtml=(o)=>`${o.naoIncluso?`<div class="box" style="border-color:#C0392B"><b style="color:#C0392B">NÃO está incluso neste orçamento:</b><br>${String(o.naoIncluso).replace(/</g,"&lt;").replace(/\n/g,"<br>")}</div>`:""}${o.obsPagamento?`<div class="box"><b>Condições / observações de pagamento:</b><br>${String(o.obsPagamento).replace(/</g,"&lt;").replace(/\n/g,"<br>")}</div>`:""}`;
 
   const abrirNovo=()=>{setForm(EFO());setFotosForm([]);setSelId(null);setModal("orcamento");};
@@ -13537,7 +14283,7 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
     setModal(null);
   };
 
-  const excluirObra=id=>{if(window.confirm("Excluir este orçamento/obra?")){setObras(prev=>prev.filter(o=>o.id!==id));if(setObrasFotos)setObrasFotos(prev=>(prev||[]).filter(x=>x&&x.id!==id));}};
+  const excluirObra=id=>{if(window.confirm("Excluir este orçamento/obra?")){setObras(prev=>prev.filter(o=>o.id!==id));if(setObrasFotos)setObrasFotos(prev=>(prev||[]).filter(x=>x&&x.id!==id&&x.obraId!==id));}};
 
   const aprovarOrcamento=o=>{
     setObras(prev=>prev.map(x=>x.id===o.id?{...x,status:"Aprovado",dataAprovacao:today}:x));
@@ -13671,7 +14417,7 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
     setObras(prev=>prev.map(o=>o.id===sel.id?{...o,servicos:servForm.id?(o.servicos||[]).map(s=>s.id===novo.id?novo:s):[...(o.servicos||[]),novo]}:o));
     setServFormOpen(false);showSavedGlobal("Serviço lançado!");
   };
-  const excluirServico=s=>{if(!sel)return;if(window.confirm("Excluir este serviço lançado?"))setObras(prev=>prev.map(o=>o.id===sel.id?{...o,servicos:(o.servicos||[]).filter(x=>x.id!==s.id)}:o));};
+  const excluirServico=s=>{if(!sel)return;if(window.confirm("Excluir este serviço lançado?")){setObras(prev=>prev.map(o=>o.id===sel.id?{...o,servicos:(o.servicos||[]).filter(x=>x.id!==s.id)}:o));gravarFotosServico(sel.id,s.id,[]);}};
 
   // ── medições ──
   const recalcMedValor=ids=>sel?(sel.servicos||[]).filter(s=>ids.includes(s.id)).reduce((s,x)=>s+Number(x.valor||0),0):0;
@@ -13773,6 +14519,7 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
   const abrirAgendar=o=>{setSelId(o.id);setCompForm({desc:`Visita/orçamento — ${o.clienteNome}`,obs:"",data:today,hora:"09:00",prioridade:"Alta"});setModal("comp");};
   const salvarComp=()=>{
     if(!compForm.desc||!compForm.data){alert("Preencha a descrição e a data.");return;}
+    if(!jnPerguntar({data:compForm.data,hora:compForm.hora||"09:00",tipo:"Obra",desc:compForm.desc}))return;
     setCompromissos(prev=>[...prev,{id:uid(),desc:compForm.desc,obs:compForm.obs||"",data:compForm.data,hora:compForm.hora||"09:00",prioridade:compForm.prioridade||"Alta",status:"Pendente",tipo:"Obra",pedidoId:sel?sel.id:null}]);
     setModal(null);showSavedGlobal("Adicionado à Agenda!");
   };
@@ -13938,7 +14685,7 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
         <Tabs tabs={[{k:"servicos",l:"🔨 Serviços"},{k:"medicoes",l:"📐 Medições"},{k:"recebimentos",l:"💰 Recebimentos"},{k:"orcamento",l:"📄 Orçamento"}]} active={detTab} set={setDetTab}/>
 
         {detTab==="servicos"&&<div>
-          <div style={{display:"flex",justifyContent:"flex-end",marginBottom:10}}><Btn sm onClick={abrirNovoServico}>+ Lançar serviço</Btn></div>
+          <div style={{display:"flex",justifyContent:"flex-end",gap:8,flexWrap:"wrap",marginBottom:10}}>{(sel.servicos||[]).length>0&&<Btn sm v="ghost" onClick={()=>gerarServicosDoc(sel)}>🖨 Imprimir serviços</Btn>}<Btn sm onClick={abrirNovoServico}>+ Lançar serviço</Btn></div>
           {servFormOpen&&<div style={{background:C.linho,borderRadius:6,padding:14,marginBottom:12,display:"flex",flexDirection:"column",gap:10}}>
             <Inp label="Descrição do serviço" value={servForm.descricao} onChange={v=>setServForm(f=>({...f,descricao:v}))}/>
             <Inp label="Data" type="date" value={servForm.data} onChange={v=>setServForm(f=>({...f,data:v}))}/>
@@ -13959,9 +14706,27 @@ const Obras=({obras=[],setObras,obrasFotos=[],setObrasFotos,finance=[],setFinanc
                   <div style={{fontSize:11,color:C.oliva}}>{fmtDate(s.data)}{Number(s.qtd)>0?` · ${s.qtd} ${obUnidLabel(s.unidade)}`:""}{Number(s.valorUnit)>0?` · ${fmtBRL(s.valorUnit)}/${obUnidLabel(s.unidade)}`:""}</div>
                 </div>
                 <div style={{fontWeight:700,color:CO.primaria}}>{Number(s.valor)>0?fmtBRL(s.valor):"sem valor"}</div>
+                <Btn sm v="ghost" onClick={()=>setFotoServId(fotoServId===s.id?null:s.id)}>📷{fotosDoServico(s.id).length>0?` ${fotosDoServico(s.id).length}`:""}</Btn>
+                <Btn sm v="ghost" onClick={()=>gerarServicoDoc(sel,s)}>🖨</Btn>
                 {!s.medicaoId&&<Btn sm v="ghost" onClick={()=>abrirEditarServico(s)}>✎</Btn>}
                 {!s.medicaoId&&<Btn sm v="danger" onClick={()=>excluirServico(s)}>✕</Btn>}
               </div>
+              {fotoServId===s.id&&<div style={{marginTop:10,background:C.linho,borderRadius:6,padding:10}}>
+                <div style={{fontSize:11,color:C.oliva,marginBottom:6}}>Fotos deste serviço (antes, durante, depois). Salvam automaticamente.</div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+                  {fotosDoServico(s.id).map((f,i)=>(
+                    <div key={i} style={{width:150,background:"#fff",border:`1px solid ${C.areia}`,borderRadius:6,padding:6}}>
+                      {String(f.src).startsWith("data:")?<img src={f.src} alt="" style={{width:"100%",height:100,objectFit:"cover",borderRadius:4}}/>:<div style={{height:100,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,color:C.oliva}}>carregando…</div>}
+                      <input defaultValue={f.legenda||""} onBlur={e=>{if(e.target.value!==(f.legenda||""))legendaFotoServico(sel.id,s.id,i,e.target.value);}} placeholder="Legenda (ex: Antes)" style={{width:"100%",boxSizing:"border-box",marginTop:4,padding:"5px 6px",border:`1.5px solid ${C.areia}`,borderRadius:3,fontSize:11}}/>
+                      <button onClick={()=>removerFotoServico(sel.id,s.id,i)} style={{marginTop:4,fontSize:10,color:"#c0392b",background:"none",border:"none",cursor:"pointer"}}>✕ remover</button>
+                    </div>
+                  ))}
+                </div>
+                <label style={{display:"inline-block",marginTop:8,padding:"7px 12px",borderRadius:4,border:`2px dashed ${CO.primaria}`,color:CO.primaria,fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                  {fotoServBusy?"Processando fotos…":"+ Adicionar fotos"}
+                  <input type="file" accept="image/*" multiple style={{display:"none"}} onChange={e=>{addFotosServico(sel.id,s.id,e.target.files);e.target.value="";}}/>
+                </label>
+              </div>}
             </Card>
           ))}
         </div>}
@@ -14523,6 +15288,10 @@ function App() {
   const [cartas,      setCartas     ]=useStorage("cartas",      []);
   const [volumes,     setVolumes    ]=useStorage("volumes",     []);
   const [consultoria, setConsultoria]=useStorage("consultoria", []);
+  const [diarioProjetos, setDiarioProjetos]=useStorage("diarioProjetos", []);
+  const [jornada, setJornada]=useStorage("jornada", JORNADA_PADRAO);
+  const [notasDia, setNotasDia]=useStorage("notasDia", {});
+  JN_ESTADO.jornada=jornada;JN_ESTADO.compromissos=compromissos;
   const [orcamentos, setOrcamentos]=useStorage("orcamentos", []);
   const [obras, setObras]=useStorage("obras", []);
   const [obrasFotos, setObrasFotos]=useStorage("obrasFotos", []);
@@ -14641,7 +15410,7 @@ function App() {
     setPersonalReceitas(prev=>[...prev,{id:uid(),descricao:desc||"Retirada do negócio",categoria:catPl?catPl.nome:"Pró-labore/Retirada do negócio",valor:Number(valor)||0,data:data||today,formaRecebimento:"Transferência",origem:"Pró-labore/Retirada do negócio",observacoes:"Gerado automaticamente a partir do Financeiro do negócio",automatica:true,recebido:true,dataRecebimento:data||today,contaRecebimento:contaId||""}]);
   };
 
-  const allData={consultoria,obras,obrasFotos,projetosContinua,prospeccao,implantacoes,compromissos,orcamentos,products,orders,clients,stockSup,finance,contas,frases,banners,depoimentos,categories,subcategories,projects,metas,config,personalDespesas,personalReceitas,personalCategorias,personalContas,personalFaturas};
+  const allData={notasDia,jornada,diarioProjetos,consultoria,obras,obrasFotos,projetosContinua,prospeccao,implantacoes,compromissos,orcamentos,products,orders,clients,stockSup,finance,contas,frases,banners,depoimentos,categories,subcategories,projects,metas,config,personalDespesas,personalReceitas,personalCategorias,personalContas,personalFaturas};
 
   const copyLink=()=>{
     const link=`${window.location.origin}/?loja=1`;
@@ -14711,7 +15480,7 @@ function App() {
         </div>}
         {/* CONTEÚDO */}
         <div style={{flex:1,overflowY:"auto"}}>
-          {view==="dashboard"   &&<Dashboard orders={orders} finance={finance} stockSup={stockSup} frases={frases} clients={clients} config={config} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} cartas={cartas} volumes={volumes} setCartas={setCartas} setFrases={setFrases} setView={setView} focoDia={focoDia} setFocoDia={setFocoDia}/>}
+          {view==="dashboard"   &&<Dashboard jornada={jornada} notasDia={notasDia} setNotasDia={setNotasDia} orders={orders} finance={finance} stockSup={stockSup} frases={frases} clients={clients} config={config} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} cartas={cartas} volumes={volumes} setCartas={setCartas} setFrases={setFrases} setView={setView} focoDia={focoDia} setFocoDia={setFocoDia}/>}
           {view==="site"        &&<SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="products"    &&<Products products={products} setProducts={setProducts} categories={categories} subcategories={subcategories} config={config} stockSup={stockSup} modelos={modelos}/>}
           {view==="modelos"     &&<BibliotecaModelos modelos={modelos} setModelos={setModelos} products={products} setProducts={setProducts} stockSup={stockSup} config={config}/>}
@@ -14732,8 +15501,14 @@ function App() {
           {view==="cad_prod" &&<Config modo="cadastros" initialTab="producao" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_pag" &&<Config modo="cadastros" initialTab="pagamentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config}/>}
+          {view==="cad_diario"   &&<DiarioProjetos registros={diarioProjetos} setRegistros={setDiarioProjetos} clients={clients} implantacoes={implantacoes} projetosContinua={projetosContinua}/>}
+          {view==="rel_cons"     &&<RelVendas linha="Consultoria" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
+          {view==="rel_art"      &&<RelVendas linha="Artesanato" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
+          {view==="rel_obras"    &&<RelVendas linha="Obras" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
           {view==="obras"        &&<Obras obras={obras} setObras={setObras} obrasFotos={obrasFotos} setObrasFotos={setObrasFotos} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} contas={contas} setContas={setContas}/>}
-          {view==="agenda"       &&<Agenda orders={orders} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} ideias={ideias} setIdeias={setIdeias}/>}
+          {view==="hoje"         &&<Hoje compromissos={compromissos} setCompromissos={setCompromissos} jornada={jornada} notasDia={notasDia} setNotasDia={setNotasDia}/>}
+          {view==="jornada"      &&<Jornada jornada={jornada} setJornada={setJornada} compromissos={compromissos}/>}
+          {view==="agenda"       &&<Agenda jornada={jornada} orders={orders} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} ideias={ideias} setIdeias={setIdeias}/>}
           {view==="diario"       &&<Diario cartas={cartas} setCartas={setCartas} volumes={volumes} setVolumes={setVolumes}/>}
           {view==="orcamento"   &&<Orcamento config={config} stockSup={stockSup}/>}
           {view==="projects"    &&<Projects projects={projects} setProjects={setProjects}/>}
