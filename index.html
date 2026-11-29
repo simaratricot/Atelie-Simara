@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v128 · 2026-11-29 hoje-abre-compromisso";
+const APP_BUILD = "v129 · 2026-11-29 numeracao-projetos-pedidos";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -7255,7 +7255,8 @@ const PautaReuniao=({pautas=[],onChange,projetoNome="",refId="",compromissos=[],
   </div>);
 };
 
-const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[],setFinance,compromissos=[],setCompromissos,config,implantacoes=[],setImplantacoes})=>{
+const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[],setFinance,compromissos=[],setCompromissos,config,implantacoes=[],setImplantacoes,setConsultoria})=>{
+  const projNumMap=projetoNumeroMap(projetos,implantacoes);
   const cor=CORES_CONSUL;
   const [selId,setSelId]=useState(null);
   const [tab,setTab]=useState("resumo");
@@ -7407,6 +7408,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
     if((status==="Aprovado"||status==="Recusado")&&!window.confirm(`Marcar orçamento como "${status}"?`))return;
     if(status==="Aprovado"){
       upd(p=>pcAprovarOrcamento(p,orc));
+      if(setConsultoria&&sel){let vl=0;try{vl=pcCalcOrcamento({...pcOrcDefault(),...orc}).final;}catch(e){}setConsultoria(prev=>pedidoParaProjeto(prev,"CONTÍNUA",sel,{valor:vl,servico:`Projeto Método CONTÍNUA${sel.nome?` — ${sel.nome}`:""}`,formaPag:orc.formaPagamento==="Outro"?"PIX":orc.formaPagamento}));}
       setOrcSujo(false);
       showSavedGlobal(`Orçamento aprovado! Valor e forma de pagamento levados para o projeto.`);
       return;
@@ -7477,6 +7479,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
     const novo=isNovo({clientId:p.clientId,clienteNome:p.clienteNome,empresa:p.empresa,sistema:String(form.sistema).trim(),responsavel:p.responsavel||"Simara Lobui",desenvolvedor:form.desenvolvedor||"",dataInicio:pcHoje(),dataPrevista:"",horasContratadas:form.horas||0,status:"Em implantação",obs:`Encaminhado do Método CONTÍNUA — projeto "${p.nome}".`});
     novo.origemProjetoContinuaId=p.id;
     setImplantacoes(prev=>[...(prev||[]),novo]);
+    if(setConsultoria)setConsultoria(prev=>pedidoParaProjeto(prev,"Implantação",novo,{servico:`Implantação — ${novo.sistema||"sistema"}`}));
     upd(pp=>{
       const base={...pp,implantacaoId:novo.id,implantacaoEm:pcHoje()};
       const comEv=pcEv(base,"sistema",`Cliente encaminhado para a implantação do sistema: ${novo.sistema}`);
@@ -8110,7 +8113,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
             <div key={p.id} onClick={()=>{setSelId(p.id);setTab("resumo");}} style={{background:C.branco,border:`1px solid ${C.areia}`,borderRadius:8,padding:14,marginBottom:10,cursor:"pointer"}}>
               <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
                 <div style={{minWidth:180}}>
-                  <div style={{fontWeight:700,color:C.cafe,fontSize:15}}>{p.nome}</div>
+                  <div style={{fontWeight:700,color:C.cafe,fontSize:15}}>{projNumMap[p.id]&&<span style={{fontSize:11,background:C.linho,color:C.oliva,padding:"1px 8px",borderRadius:8,marginRight:6}}>Projeto {pad2(projNumMap[p.id].num)}</span>}{p.nome}</div>
                   <div style={{fontSize:12,color:C.oliva}}>{p.clienteNome}{p.empresa?` · ${p.empresa}`:""}</div>
                 </div>
                 <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"flex-start"}}><PcChip t={p.status}/><PcNivel n={p.nivel}/></div>
@@ -9837,7 +9840,8 @@ const isEtapas=(p)=>[
 
 const IsChip=({t,sm})=>{const c=IS_COR[t]||["#EEE","#555"];return <span style={{background:c[0],color:c[1],borderRadius:20,padding:sm?"2px 8px":"3px 11px",fontSize:sm?10:11,fontWeight:700,whiteSpace:"nowrap"}}>{t}</span>;};
 
-const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients,config,consultoria=[],setConsultoria,compromissos=[],setCompromissos})=>{
+const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients,config,consultoria=[],setConsultoria,compromissos=[],setCompromissos,projetosContinua=[]})=>{
+  const projNumMap=projetoNumeroMap(projetosContinua,implantacoes);
   const cor=CORES_CONSUL;
   const [selId,setSelId]=useState(null);
   const [tab,setTab]=useState("resumo");
@@ -10021,6 +10025,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
     } else {
       const novo=isNovo(form);
       setImplantacoes(prev=>[...prev,novo]);
+      if(setConsultoria)setConsultoria(prev=>pedidoParaProjeto(prev,"Implantação",novo,{servico:`Implantação — ${novo.sistema||"sistema"}`}));
       setSelId(novo.id);setTab("resumo");
     }
     setModal(null);showSavedGlobal("Implantação salva!");
@@ -10451,7 +10456,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
             <div key={p.id} onClick={()=>{setSelId(p.id);setTab("resumo");}} style={{background:C.branco,border:`1px solid ${C.areia}`,borderRadius:8,padding:14,marginBottom:10,cursor:"pointer"}}>
               <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
                 <div style={{minWidth:180}}>
-                  <div style={{fontWeight:700,color:C.cafe,fontSize:15}}><span style={{fontSize:11,fontWeight:600,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Empresa: </span>{p.empresa||p.clienteNome}</div>
+                  <div style={{fontWeight:700,color:C.cafe,fontSize:15}}>{projNumMap[p.id]&&<span style={{fontSize:11,background:C.linho,color:C.oliva,padding:"1px 8px",borderRadius:8,marginRight:6}}>Projeto {pad2(projNumMap[p.id].num)}</span>}<span style={{fontSize:11,fontWeight:600,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Empresa: </span>{p.empresa||p.clienteNome}</div>
                   <div style={{fontSize:13,color:C.cafe,marginTop:2}}><span style={{fontSize:11,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Cliente: </span>{p.clienteNome}</div>
                   <div style={{fontSize:13,color:C.cafe,marginTop:2}}><span style={{fontSize:11,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Sistema: </span>{p.sistema}</div>
                 </div>
@@ -11074,13 +11079,13 @@ const Consultoria=(props)=>{
         <Orcamentos orcamentos={props.orcamentos||[]} setOrcamentos={props.setOrcamentos} clients={props.clients||[]} setClients={props.setClients} orders={props.orders||[]} setOrders={props.setOrders} finance={props.finance||[]} setFinance={props.setFinance} consultoria={props.consultoria||[]} setConsultoria={props.setConsultoria} obras={props.obras||[]} setObras={props.setObras} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes}/>
       </div>
       {visitouContinua&&<div style={{display:aba==="continua"?"block":"none"}}>
-        <ProjetosContinua projetos={props.projetosContinua||[]} setProjetos={props.setProjetosContinua} clients={props.clients||[]} setClients={props.setClients} finance={props.finance||[]} setFinance={props.setFinance} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes}/>
+        <ProjetosContinua projetos={props.projetosContinua||[]} setProjetos={props.setProjetosContinua} clients={props.clients||[]} setClients={props.setClients} finance={props.finance||[]} setFinance={props.setFinance} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes} setConsultoria={props.setConsultoria}/>
       </div>}
       {visitouProspec&&<div style={{display:aba==="prospec"?"block":"none"}}>
         <ProspeccaoComercial prospects={props.prospeccao||[]} setProspects={props.setProspeccao} clients={props.clients||[]} setClients={props.setClients} projetosContinua={props.projetosContinua||[]} setProjetosContinua={props.setProjetosContinua}/>
       </div>}
       {visitouImplant&&<div style={{display:aba==="implant"?"block":"none"}}>
-        <ImplantacaoSistema implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes} clients={props.clients||[]} setClients={props.setClients} config={props.config} consultoria={props.consultoria||[]} setConsultoria={props.setConsultoria} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos}/>
+        <ImplantacaoSistema implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes} clients={props.clients||[]} setClients={props.setClients} config={props.config} consultoria={props.consultoria||[]} setConsultoria={props.setConsultoria} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos} projetosContinua={props.projetosContinua||[]}/>
       </div>}
     </div>
   );
@@ -11095,7 +11100,38 @@ const pcCicloData=(anoMes,dia)=>{
 };
 const pcProxAnoMes=(anoMes)=>{const [a,m]=anoMes.split("-").map(Number);const d=new Date(a,m,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;};
 
-const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config})=>{
+// ═══ NUMERAÇÃO DE PROJETOS E PEDIDOS (calculada pela data; não altera nenhum dado salvo) ═══
+const normNome=(s)=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();
+const pad2=(n)=>String(n).padStart(2,"0");
+// fila única de projetos (CONTÍNUA + Implantação), do mais antigo ao mais novo, cancelados incluídos
+const projetosFila=(pcs=[],impls=[])=>[
+  ...(pcs||[]).map(x=>({tipo:"CONTÍNUA",id:x.id,cli:x.clienteNome||"",nome:x.empresa||"",data:x.dataInicio||x.criadoEm||""})),
+  ...(impls||[]).map(x=>({tipo:"Implantação",id:x.id,cli:x.clienteNome||"",nome:x.empresa||"",data:x.dataInicio||x.criadoEm||""}))
+].sort((a,b)=>String(a.data).localeCompare(String(b.data))||String(a.id).localeCompare(String(b.id))).map((x,i)=>({...x,num:i+1}));
+const projetoNumeroMap=(pcs,impls)=>{const m={};projetosFila(pcs,impls).forEach(f=>{m[f.id]=f;});return m;};
+// pedido → número (por data) e projeto ligado (pelo vínculo salvo ou, nos antigos, pelo nome do cliente)
+const pedidoRotulos=(cons=[],pcs=[],impls=[])=>{
+  const fila=projetosFila(pcs,impls);const porId={};fila.forEach(f=>{porId[f.id]=f;});
+  const peds=(cons||[]).filter(c=>c&&!c.orcamento).map((c,i)=>({c,i})).sort((a,b)=>String(a.c.dataInicio||"").localeCompare(String(b.c.dataInicio||""))||a.i-b.i);
+  const vinc={},usados=new Set();
+  peds.forEach(({c})=>{if(c.projetoId&&porId[c.projetoId]){vinc[c.id]=porId[c.projetoId];usados.add(c.projetoId);}});
+  peds.forEach(({c})=>{if(vinc[c.id])return;const n=normNome(c.clienteNome);if(!n)return;const f=fila.find(f=>!usados.has(f.id)&&[f.cli,f.nome].some(x=>x&&normNome(x)===n));if(f){vinc[c.id]=f;usados.add(f.id);}});
+  const out={};
+  peds.forEach(({c},i)=>{const f=vinc[c.id];const nn=pad2(i+1);out[c.id]={num:nn,proj:f||null,texto:f?`${nn} - Pedido do Projeto ${f.tipo} ${pad2(f.num)} - ${c.clienteNome}`:`${nn} - Pedido avulso - ${c.clienteNome}`};});
+  return out;
+};
+// ao iniciar um projeto: abre o pedido ligado a ele (ou liga a um pedido do mesmo cliente que ainda não tinha projeto)
+const pedidoParaProjeto=(lista,tipo,proj,extra={})=>{
+  const l=lista||[];
+  if(l.some(c=>c&&c.projetoId===proj.id))return l;
+  const nomes=[proj.clienteNome,proj.empresa].map(normNome).filter(Boolean);
+  const livre=l.find(c=>c&&!c.orcamento&&!c.projetoId&&c.status!=="Cancelado"&&nomes.includes(normNome(c.clienteNome)));
+  if(livre)return l.map(c=>c.id===livre.id?{...c,projetoId:proj.id,projetoTipo:tipo}:c);
+  return [...l,{id:uid(),clientId:proj.clientId||"",clienteNome:proj.clienteNome||proj.empresa||"",clienteCpfCnpj:"",empresaTerceira:proj.empresa||"",servico:extra.servico||(tipo==="CONTÍNUA"?"Projeto Método CONTÍNUA":"Implantação do sistema"),destino:tipo==="CONTÍNUA"?"metodo":"implantacao",tipo:"Esporádico",tipoCobranca:"Taxa única",status:"Em andamento",valor:Number(extra.valor)||0,valorHora:0,horasContratadas:0,diaEmissao:22,dataInicio:pcHoje(),dataFim:"",dataVencimento:"",formaPag:extra.formaPag||"PIX",obs:`Pedido aberto automaticamente ao iniciar o projeto (${tipo}).`,orcamento:false,lancarFinanceiro:false,atendimentos:[],medicoes:[],lancado:false,projetoId:proj.id,projetoTipo:tipo}];
+};
+
+const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config,projetosContinua=[],implantacoes=[]})=>{
+  const rotulos=pedidoRotulos(consultoria,projetosContinua,implantacoes);
   const [tab,setTab]=useState("pedidos");
   const [selId,setSelId]=useState(null);
   const [subTab,setSubTab]=useState("hist");
@@ -11731,8 +11767,9 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
                 <div style={{display:"flex",justifyContent:"space-between",gap:8}}>
                   <div style={{flex:1}}>
                     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:2,alignItems:"center"}}>
+                      {rotulos[p.id]?<span style={{fontSize:13,fontWeight:700,color:C.oliva}}>{rotulos[p.id].texto}</span>:<>
                       <span style={{fontSize:10,color:C.oliva,fontWeight:700}}>#{numPedido(p.id)}</span>
-                      <span style={{fontSize:13,fontWeight:700,color:C.oliva}}>{p.clienteNome}</span>
+                      <span style={{fontSize:13,fontWeight:700,color:C.oliva}}>{p.clienteNome}</span></>}
                       {p.empresaTerceira&&<span style={{fontSize:10,color:C.cafe}}>({p.empresaTerceira})</span>}
                       {p.orcamento&&<span style={{fontSize:9,background:"#FEF3E9",color:C.dourado,padding:"1px 7px",borderRadius:8,fontWeight:700}}>ORÇAMENTO</span>}
                       <span style={{fontSize:9,background:p.status==="Em andamento"?"#D4E8D4":p.status==="Finalizado"?C.linho:"#FEE",color:p.status==="Em andamento"?C.verde:C.oliva,padding:"1px 7px",borderRadius:8,fontWeight:700}}>{p.status}</span>
@@ -11755,8 +11792,9 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           <button onClick={()=>setSelId(null)} style={{background:"none",border:"none",cursor:"pointer",fontSize:18,color:C.cafe}}>←</button>
           <div style={{flex:1,minWidth:0}}>
             <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+              {rotulos[sel.id]?<span style={{fontSize:14,fontWeight:700,color:C.oliva}}>{rotulos[sel.id].texto}</span>:<>
               <span style={{fontSize:10,color:C.oliva,fontWeight:700}}>#{numPedido(sel.id)}</span>
-              <span style={{fontSize:14,fontWeight:700,color:C.oliva}}>{sel.clienteNome}</span>
+              <span style={{fontSize:14,fontWeight:700,color:C.oliva}}>{sel.clienteNome}</span></>}
               {sel.empresaTerceira&&<span style={{fontSize:11,color:C.cafe}}>({sel.empresaTerceira})</span>}
               {sel.orcamento&&<Btn sm v="ghost" onClick={()=>aprovarOrcamento(sel)} style={{color:C.verde,borderColor:C.verde}}>✓ Aprovar orçamento</Btn>}
             </div>
@@ -12461,12 +12499,9 @@ const RelVendas = ({linha,finance=[],orders=[],consultoria=[],projetosContinua=[
       ...orcamentos.filter(o=>o.orcamento&&o.orcamento.status==="Aprovado"&&noMes(o.orcamento.dataResposta)).map(o=>({nome:o.clienteNome,titulo:o.titulo||"Orçamento",data:o.orcamento.dataResposta,valor:(()=>{try{return pcCalcOrcamento({...pcOrcDefault(),...o.orcamento}).final;}catch(e){return 0;}})()})),
       ...projetosContinua.filter(x=>x.orcamento&&x.orcamento.status==="Aprovado"&&noMes(x.orcamento.dataResposta)).map(x=>({nome:x.clienteNome,titulo:`Projeto CONTÍNUA — ${x.nome}`,data:x.orcamento.dataResposta,valor:Number(x.valor)||0}))
     ];
-    const fech=[
-      ...projetosContinua.filter(x=>x.status!=="Cancelado"&&noMes(x.dataInicio)).map(x=>({nome:x.clienteNome,titulo:`Projeto CONTÍNUA — ${x.nome}`,data:x.dataInicio,valor:Number(x.valor)||0})),
-      ...consultoria.filter(x=>!x.orcamento&&x.status!=="Cancelado"&&noMes(x.dataInicio)).map(x=>({nome:x.clienteNome,titulo:`Pedido — ${x.servico||""}`,data:x.dataInicio,valor:Number(x.valor)||0})),
-      ...implantacoes.filter(x=>x.status!=="Cancelada"&&noMes(x.dataInicio||x.criadoEm)).map(x=>({nome:x.empresa||x.clienteNome,titulo:`Implantação — ${x.sistema||""}`,data:x.dataInicio||x.criadoEm,valor:null}))
-    ];
-    blocos=[["📋 Orçamentos aprovados no mês",orcA],["🤝 Projetos e pedidos fechados no mês",fech]];
+    const rots=pedidoRotulos(consultoria,projetosContinua,implantacoes);
+    const fech=consultoria.filter(x=>!x.orcamento&&x.status!=="Cancelado"&&noMes(x.dataInicio)).sort((a,b)=>String((rots[a.id]||{}).num||"").localeCompare(String((rots[b.id]||{}).num||""))).map(x=>({nome:(rots[x.id]||{}).texto||x.clienteNome,titulo:x.servico||"Pedido",data:x.dataInicio,valor:Number(x.valor)||0}));
+    blocos=[["📋 Orçamentos aprovados no mês",orcA],["📑 Pedidos abertos no mês (projetos e avulsos)",fech]];
   } else if(linha==="Obras"){
     const env=obras.filter(o=>noMes(o.dataOrcamento)).map(o=>({nome:o.clienteNome,titulo:o.tipo||"Obra",data:o.dataOrcamento,valor:Number(o.valor)||0}));
     const apr=obras.filter(o=>noMes(o.dataAprovacao)).map(o=>({nome:o.clienteNome,titulo:o.tipo||"Obra",data:o.dataAprovacao,valor:Number(o.valor)||0}));
@@ -14972,6 +15007,7 @@ const Orcamentos = ({orcamentos=[],setOrcamentos,clients=[],setClients,setConsul
     const novo=isNovo({clientId:cid,clienteNome:rec.clienteNome,empresa:rec.empresa||"",sistema:"Sistema CONTÍNUA",responsavel:"Simara Lobui",desenvolvedor:"",dataInicio:pcHoje(),dataPrevista:"",horasContratadas:horas,status:"Em implantação",obs:`Origem: orçamento ${rec.id}${rec.titulo?` — ${rec.titulo}`:""}.`});
     novo.origemOrcamentoId=rec.id;
     setImplantacoes(prev=>[...(prev||[]),novo]);
+    if(setConsultoria&&rec.pedidoId)setConsultoria(prev=>(prev||[]).map(c=>c.id===rec.pedidoId?{...c,projetoId:novo.id,projetoTipo:"Implantação"}:c));
     return {...rec,clientId:cid,implantacaoId:novo.id};
   };
   const enviarParaImplantacao=()=>{
