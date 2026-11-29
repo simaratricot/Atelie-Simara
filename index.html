@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v129 · 2026-11-29 numeracao-projetos-pedidos";
+const APP_BUILD = "v130 · 2026-11-29 agenda-hora-termino";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5662,7 +5662,7 @@ const jnHora=(n)=>`${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).pa
 const jnFmtDur=(n)=>{n=Math.max(0,Math.round(n));const h=Math.floor(n/60),m=n%60;return h&&m?`${h}h${String(m).padStart(2,"0")}`:h?`${h}h`:`${m}min`;};
 const jnCfg=(j)=>({...JORNADA_PADRAO,...(j||{}),dias:{...JORNADA_PADRAO.dias,...((j&&j.dias)||{})},excecoes:(j&&j.excecoes)||{}});
 const jnDiaCfg=(j,dataStr)=>{const c=jnCfg(j);const dow=new Date(dataStr+"T12:00:00").getDay();const base=c.dias[dow]||JORNADA_PADRAO.dias[dow];const ex=c.excecoes[dataStr];return{c,dow,dia:ex?{...base,...ex,semReuniao:ex.semReuniao!==undefined?ex.semReuniao:false}:base,excecao:!!ex};};
-const jnDuracao=(x,c)=>{if(Number(x.duracao)>0)return Number(x.duracao);const a=jnMin(x.hora),b=jnMin(x.horaFim);if(a!=null&&b!=null&&b>a)return b-a;return x.tipo==="Consultoria"?120:c.duracaoPadrao;};
+const jnDuracao=(x,c)=>{const a=jnMin(x.hora),b=jnMin(x.horaFim);if(a!=null&&b!=null&&b>a)return b-a;if(Number(x.duracao)>0)return Number(x.duracao);return x.tipo==="Consultoria"?120:c.duracaoPadrao;};
 // resumo de um dia: capacidade, ocupado, livre, itens com horário
 const jnResumoDia=(j,compromissos,dataStr,ignoreId)=>{
   const {c,dia,dow,excecao}=jnDiaCfg(j,dataStr);
@@ -5673,7 +5673,7 @@ const jnResumoDia=(j,compromissos,dataStr,ignoreId)=>{
   const janela=dia.ativo?Math.max(0,fim-ini):0;
   const cap=Math.max(0,janela-almocoDentro-divulg);
   const itens=(compromissos||[]).filter(x=>x&&x.data===dataStr&&x.id!==ignoreId&&x.tipo!=="Tarefa"&&jnMin(x.hora)!=null&&x.status!=="Cancelado").map(x=>{const a=jnMin(x.hora);return{x,a,b:a+jnDuracao(x,c)};}).sort((p,q)=>p.a-q.a);
-  const ocupado=itens.reduce((s,i)=>s+(i.b-i.a),0);
+  const ocupado=itens.reduce((s,i)=>s+(i.b-i.a)-Math.max(0,Math.min(i.b,aFim)-Math.max(i.a,aIni)),0);
   return{c,dia,dow,excecao,ini,fim,aIni,aFim,almocoDentro,divulg,janela,cap,itens,ocupado,livre:Math.max(0,cap-ocupado)};
 };
 // devolve lista de avisos (texto) ao marcar um compromisso; vazia = tudo certo
@@ -5687,10 +5687,12 @@ const jnAvisos=(j,compromissos,novo,ignoreId)=>{
   else{
     if(r.dia.semReuniao)av.push(`${JN_DIAS[r.dow]} está reservada para planejamento/divulgação, sem reuniões.`);
     if(a<r.ini||b>r.fim)av.push(`Fora do horário de trabalho (${r.dia.ini} às ${r.dia.fim}).`);
-    if(r.almocoDentro>0&&a<r.aFim&&b>r.aIni)av.push(`Bate com o almoço (${jnHora(r.aIni)} às ${jnHora(r.aFim)}).`);
+    const cobreAlmoco=a<=r.aIni&&b>=r.aFim;
+    if(r.almocoDentro>0&&!cobreAlmoco&&a<r.aFim&&b>r.aIni)av.push(`Bate com o almoço (${jnHora(r.aIni)} às ${jnHora(r.aFim)}).`);
     const choque=r.itens.find(i=>a<i.b&&b>i.a);
     if(choque)av.push(`Choca com "${choque.x.desc}" (${jnHora(choque.a)} às ${jnHora(choque.b)}).`);
-    if(r.ocupado+dur>r.cap)av.push(`Este dia já está comprometido: ${jnFmtDur(r.ocupado)} marcados de ${jnFmtDur(r.cap)} disponíveis (restam ${jnFmtDur(r.livre)}).`);
+    const durLiq=dur-(cobreAlmoco?Math.max(0,Math.min(b,r.aFim)-Math.max(a,r.aIni)):0);
+    if(r.ocupado+durLiq>r.cap&&(r.ocupado>0||durLiq>r.janela-r.almocoDentro))av.push(`Este dia já está comprometido: ${jnFmtDur(r.ocupado)} marcados de ${jnFmtDur(r.cap)} disponíveis (restam ${jnFmtDur(r.livre)}).`);
   }
   return av;
 };
@@ -5784,9 +5786,9 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   const salvarEd=()=>{
     if(!String(ed.desc||"").trim()){alert("Informe a descrição.");return;}
     const orig=compromissos.find(x=>x.id===ed.id)||{};
-    const mudouHorario=ed.data!==orig.data||ed.hora!==orig.hora||String(ed.duracao||"")!==String(orig.duracao||"");
+    const mudouHorario=ed.data!==orig.data||ed.hora!==orig.hora||String(ed.duracao||"")!==String(orig.duracao||"")||(ed.horaFim||"")!==(orig.horaFim||"");
     if(mudouHorario&&ed.status!=="Cancelado"&&ed.status!=="Concluído"&&!jnPerguntar({...ed},ed.id))return;
-    setCompromissos(prev=>prev.map(x=>x.id===ed.id?{...x,desc:ed.desc,data:ed.data,hora:ed.hora||"",duracao:ed.duracao?Number(ed.duracao):undefined,prioridade:ed.prioridade,status:ed.status}:x));
+    setCompromissos(prev=>prev.map(x=>x.id===ed.id?{...x,desc:ed.desc,data:ed.data,hora:ed.hora||"",horaFim:ed.horaFim||"",duracao:ed.duracao?Number(ed.duracao):undefined,prioridade:ed.prioridade,status:ed.status}:x));
     setEd(null);showSavedGlobal("Compromisso atualizado!");
   };
   const nd=(notasDia&&notasDia[dia])||{};
@@ -5807,7 +5809,7 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   const Linha=({c,mostrarData})=>(
     <div style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",borderBottom:`1px dashed ${C.areia}`}}>
       <input type="checkbox" checked={c.status==="Concluído"} onChange={()=>tog(c)} style={{marginTop:3,cursor:"pointer"}} title="Marcar como concluído"/>
-      <span onClick={()=>setEd({id:c.id,desc:c.desc,data:c.data,hora:c.hora||"",duracao:c.duracao||"",prioridade:c.prioridade||"Normal",status:c.status||"Pendente"})} title="Abrir compromisso (reagendar, cancelar, concluir...)" style={{flex:1,cursor:"pointer",fontSize:13,color:C.cafe,textDecoration:c.status==="Concluído"?"line-through":"none",opacity:c.status==="Concluído"?0.55:1}}>{mostrarData&&<b style={{color:C.vermelho}}>{fmtDate(c.data)} · </b>}{c.hora&&<b>{c.hora} </b>}{c.desc}</span>
+      <span onClick={()=>setEd({id:c.id,desc:c.desc,data:c.data,hora:c.hora||"",horaFim:c.horaFim||"",duracao:c.duracao||"",prioridade:c.prioridade||"Normal",status:c.status||"Pendente"})} title="Abrir compromisso (reagendar, cancelar, concluir...)" style={{flex:1,cursor:"pointer",fontSize:13,color:C.cafe,textDecoration:c.status==="Concluído"?"line-through":"none",opacity:c.status==="Concluído"?0.55:1}}>{mostrarData&&<b style={{color:C.vermelho}}>{fmtDate(c.data)} · </b>}{c.hora&&<b>{c.hora} </b>}{c.desc}</span>
     </div>);
   const Bloco=({titulo,cor,children})=>(<div style={{background:cor,borderRadius:8,padding:"10px 12px",marginBottom:10}}><div style={{fontSize:11,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.cafe,marginBottom:6}}>{titulo}</div>{children}</div>);
   const Lista=({k,itens,ph})=>(<>
@@ -5862,7 +5864,7 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
           <Inp label="Horário" type="time" value={ed.hora} onChange={v=>setEd(f=>({...f,hora:v}))}/>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-          <Inp label="Duração (min)" type="number" value={ed.duracao} onChange={v=>setEd(f=>({...f,duracao:v}))}/>
+          <Inp label="Horário de término" type="time" value={ed.horaFim||""} onChange={v=>setEd(f=>({...f,horaFim:v}))}/>
           <Sel label="Prioridade" value={ed.prioridade} onChange={v=>setEd(f=>({...f,prioridade:v}))} options={PRIORIDADES}/>
         </div>
       </div>
@@ -6272,7 +6274,8 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
             <Inp label="Data" type="date" value={form.data} onChange={v=>setForm(f=>({...f,data:v}))}/>
             <Inp label="Horário" value={form.hora} onChange={v=>setForm(f=>({...f,hora:v}))} placeholder="Ex: 08:00"/>
-            <Inp label="Duração (minutos) — para conferir a jornada" type="number" value={form.duracao||""} onChange={v=>setForm(f=>({...f,duracao:v}))} placeholder="Ex: 120 (vazio = padrão)"/>
+            <Inp label="Horário de término (ex: 17:30 — para agenda que ocupa o dia)" type="time" value={form.horaFim||""} onChange={v=>setForm(f=>({...f,horaFim:v}))}/>
+            <Inp label="Ou duração em minutos (se não informar o término)" type="number" value={form.duracao||""} onChange={v=>setForm(f=>({...f,duracao:v}))} placeholder="Ex: 120 (vazio = padrão)"/>
             <Sel label="Prioridade" value={form.prioridade} onChange={v=>setForm(f=>({...f,prioridade:v}))} options={PRIORIDADES}/>
             <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))} options={STATUS_COMP}/>
           </div>
