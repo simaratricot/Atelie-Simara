@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v130 · 2026-11-29 agenda-hora-termino";
+const APP_BUILD = "v132 · 2026-11-30 pacote-ja-parcelado";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -11133,6 +11133,20 @@ const pedidoParaProjeto=(lista,tipo,proj,extra={})=>{
   return [...l,{id:uid(),clientId:proj.clientId||"",clienteNome:proj.clienteNome||proj.empresa||"",clienteCpfCnpj:"",empresaTerceira:proj.empresa||"",servico:extra.servico||(tipo==="CONTÍNUA"?"Projeto Método CONTÍNUA":"Implantação do sistema"),destino:tipo==="CONTÍNUA"?"metodo":"implantacao",tipo:"Esporádico",tipoCobranca:"Taxa única",status:"Em andamento",valor:Number(extra.valor)||0,valorHora:0,horasContratadas:0,diaEmissao:22,dataInicio:pcHoje(),dataFim:"",dataVencimento:"",formaPag:extra.formaPag||"PIX",obs:`Pedido aberto automaticamente ao iniciar o projeto (${tipo}).`,orcamento:false,lancarFinanceiro:false,atendimentos:[],medicoes:[],lancado:false,projetoId:proj.id,projetoTipo:tipo}];
 };
 
+// datas das parcelas: mensal mantém o dia (ajusta fim de mês), quinzenal=15 dias, semanal=7 dias
+const parcelasPlano=(total,n,primeira,intervalo)=>{
+  n=Math.max(1,Math.min(60,Math.floor(Number(n)||1)));
+  const cent=Math.round(Number(total||0)*100),base=Math.floor(cent/n);
+  const d0=new Date((primeira||today)+"T12:00:00"),dia=d0.getDate();
+  return Array.from({length:n},(_,i)=>{
+    let d;
+    if(intervalo==="Quinzenal"){d=new Date(d0);d.setDate(d0.getDate()+15*i);}
+    else if(intervalo==="Semanal"){d=new Date(d0);d.setDate(d0.getDate()+7*i);}
+    else{d=new Date(d0.getFullYear(),d0.getMonth()+i,1,12);const ult=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(dia,ult));}
+    const v=(i===n-1?cent-base*(n-1):base)/100;
+    return{n:i+1,valor:v,venc:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+  });
+};
 const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config,projetosContinua=[],implantacoes=[]})=>{
   const rotulos=pedidoRotulos(consultoria,projetosContinua,implantacoes);
   const [tab,setTab]=useState("pedidos");
@@ -11233,9 +11247,22 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     if(!form.clienteNome)return;
     const isNew=!form.id;
     const elegivel=["Esporádico","Projeto"].includes(form.tipo)&&Number(form.valor)>0&&!form.orcamento;
-    const quer=isNew&&elegivel&&form.lancarFinanceiro===true;
+    const nParc=Math.floor(Number(form.parcN)||0);
+    const parcelar=isNew&&!form.orcamento&&form.tipo!=="Fixo mensal"&&Number(form.valor)>0&&nParc>1;
+    if(parcelar&&!form.parcVenc){alert("Para parcelar, informe o vencimento da 1ª parcela.");return;}
+    const quer=isNew&&elegivel&&form.lancarFinanceiro===true&&!parcelar;
     const finId=quer?uid():null;
-    const novo={...form,id:form.id||uid(),atendimentos:[],medicoes:[],lancarFinanceiro:false,...(isNew&&elegivel?{lancado:quer,financeiroId:finId}:{})};
+    const {parcN,parcVenc,parcInt,...formLimpo}=form;
+    const novo={...formLimpo,id:form.id||uid(),atendimentos:[],medicoes:[],lancarFinanceiro:false,...(isNew&&elegivel?{lancado:quer,financeiroId:finId}:{})};
+    if(parcelar){
+      const plano=parcelasPlano(Number(form.valor),nParc,form.parcVenc,form.parcInt);
+      const fins=[],fats=[];
+      plano.forEach(x=>{const fid=uid();const d=`Parcela ${x.n}/${nParc}`;
+        fins.push({id:fid,mesCompetencia:String(novo.dataInicio||today).slice(0,7),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Pacote — ${novo.clienteNome} — ${novo.servico} — ${d}`,value:x.valor,date:today,dataVencimento:x.venc,formaPag:novo.formaPag||"PIX",pago:false,category:"Consultoria",clientName:novo.clienteNome});
+        fats.push({id:uid(),data:today,valor:x.valor,desc:d,financeiroId:fid});});
+      novo.faturamentos=fats;
+      setFinance(prev=>[...prev,...fins]);
+    }
     if(isNew){
       setConsultoria(prev=>[...prev,novo]);
       // Só vai para o financeiro se você marcar "Lançar no financeiro agora"
@@ -11245,7 +11272,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     } else {
       setConsultoria(prev=>prev.map(x=>x.id===novo.id?{...x,...novo,atendimentos:x.atendimentos,medicoes:x.medicoes}:x));
     }
-    setModal(null);showSavedGlobal(novo.orcamento?"Orçamento salvo!":(quer?"Pedido salvo e lançado no financeiro!":"Pedido salvo!"));
+    setModal(null);showSavedGlobal(novo.orcamento?"Orçamento salvo!":(parcelar?`Pedido salvo e ${nParc} parcelas lançadas no financeiro!`:(quer?"Pedido salvo e lançado no financeiro!":"Pedido salvo!")));
   };
 
   const aprovarOrcamento=(p)=>{
@@ -11365,19 +11392,28 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     return {total,faturado,recebido,falta:Math.max(0,Math.round((total-faturado)*100)/100),aReceber:Math.max(0,Math.round((faturado-recebido)*100)/100),excedeu:faturado>total+0.009,pct:total>0?Math.min(100,Math.round(faturado/total*100)):0,recs};
   };
   const [fatForm,setFatForm]=useState(null);
-  const abrirFat=()=>{if(!sel)return;const f=fatPacote(sel);const n=(sel.faturamentos||[]).length+1;setFatForm({valor:f.falta>0?String(f.falta):"",desc:`Parcela ${n}`,dataVencimento:"",formaPag:sel.formaPag||"PIX",mesCompetencia:String(sel.dataInicio||today).slice(0,7)});setModal("fat");};
+  const abrirFat=()=>{if(!sel)return;const f=fatPacote(sel);const n=(sel.faturamentos||[]).length+1;setFatForm({valor:f.falta>0?String(f.falta):"",desc:`Parcela ${n}`,dataVencimento:"",formaPag:sel.formaPag||"PIX",parcelas:"1",intervalo:"Mensal",mesCompetencia:String(sel.dataInicio||today).slice(0,7)});setModal("fat");};
   const salvarFat=()=>{
     if(!sel||!fatForm)return;
     const v=num(fatForm.valor);
     if(!(v>0)){alert("Informe um valor maior que zero.");return;}
     const f=fatPacote(sel);
     if(v>f.falta+0.009&&!window.confirm(`Esse valor (${fmtBRL(v)}) é maior que o que falta faturar (${fmtBRL(f.falta)}). Lançar mesmo assim?`))return;
-    if(!window.confirm(`Lançar ${fmtBRL(v)} no financeiro deste pacote?`))return;
-    const finId=uid();const fatId=uid();
-    const desc=(fatForm.desc||"").trim()||"Faturamento";
-    setFinance(prev=>[...prev,{id:finId,mesCompetencia:fatForm.mesCompetencia||String(sel.dataInicio||today).slice(0,7),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Pacote — ${sel.clienteNome} — ${sel.servico} — ${desc}`,value:v,date:today,dataVencimento:fatForm.dataVencimento||today,formaPag:fatForm.formaPag||"PIX",pago:false,category:"Consultoria",clientName:sel.clienteNome}]);
-    setConsultoria(prev=>prev.map(c=>c.id===sel.id?{...c,faturamentos:[...(c.faturamentos||[]),{id:fatId,data:today,valor:v,desc,financeiroId:finId}]}:c));
-    setFatForm(null);setModal(null);showSavedGlobal("Faturamento lançado!");
+    const np=Math.max(1,Math.min(60,Math.floor(Number(fatForm.parcelas)||1)));
+    if(np>1&&!fatForm.dataVencimento){alert("Para parcelar, informe a data do primeiro vencimento.");return;}
+    const plano=parcelasPlano(v,np,fatForm.dataVencimento||today,fatForm.intervalo);
+    if(!window.confirm(np>1?`Lançar ${np} parcelas no financeiro?\n\n`+plano.map(x=>`${x.n}/${np} — ${fmtBRL(x.valor)} — venc. ${fmtDate(x.venc)}`).join("\n"):`Lançar ${fmtBRL(v)} no financeiro deste pacote?`))return;
+    const desc0=(fatForm.desc||"").trim()||"Faturamento";
+    const novosFin=[],novosFat=[];
+    plano.forEach(x=>{
+      const finId=uid(),fatId=uid();
+      const desc=np>1?`${desc0} (${x.n}/${np})`:desc0;
+      novosFin.push({id:finId,mesCompetencia:fatForm.mesCompetencia||String(sel.dataInicio||today).slice(0,7),type:"receita",tipoReceita:"Consultoria",tipoNegocio:"Consultoria",centrocusto:"Consultoria",desc:`Pacote — ${sel.clienteNome} — ${sel.servico} — ${desc}`,value:x.valor,date:today,dataVencimento:np>1?x.venc:(fatForm.dataVencimento||today),formaPag:fatForm.formaPag||"PIX",pago:false,category:"Consultoria",clientName:sel.clienteNome});
+      novosFat.push({id:fatId,data:today,valor:x.valor,desc,financeiroId:finId});
+    });
+    setFinance(prev=>[...prev,...novosFin]);
+    setConsultoria(prev=>prev.map(c=>c.id===sel.id?{...c,faturamentos:[...(c.faturamentos||[]),...novosFat]}:c));
+    setFatForm(null);setModal(null);showSavedGlobal(np>1?`${np} parcelas lançadas!`:"Faturamento lançado!");
   };
   const removerFat=(fat)=>{
     if(!sel)return;
@@ -11994,6 +12030,15 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
             <Inp label="Data de término (vazio = indeterminado)" type="date" value={form.dataFim} onChange={v=>setForm(f=>({...f,dataFim:v}))}/>
             {!["Por medição","Pacote de horas","Fixo mensal"].includes(form.tipo)&&<Inp label="Data de vencimento" type="date" value={form.dataVencimento} onChange={v=>setForm(f=>({...f,dataVencimento:v}))}/>}
             {!form.id&&!form.orcamento&&["Esporádico","Projeto"].includes(form.tipo)&&Number(form.valor)>0&&<label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"center",cursor:"pointer",fontSize:13,fontWeight:600,color:C.cafe,background:C.linho,borderRadius:6,padding:"8px 12px"}}><input type="checkbox" checked={!!form.lancarFinanceiro} onChange={e=>setForm(f=>({...f,lancarFinanceiro:e.target.checked}))}/> 💰 Lançar no financeiro agora <span style={{fontWeight:400,fontSize:11}}>(sem marcar, fica só no pedido)</span></label>}
+            {!form.id&&!form.orcamento&&form.tipo!=="Fixo mensal"&&Number(form.valor)>0&&(!["Por medição","Pacote de horas"].includes(form.tipo)||form.tipoCobranca==="Pacote")&&<div style={{gridColumn:"1 / -1",background:"#FBF6EC",border:`1px solid ${C.areia}`,borderRadius:6,padding:"10px 12px"}}>
+              <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:6}}>📆 Parcelar o pacote e já lançar as parcelas no financeiro (opcional)</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+                <Inp label="Nº de parcelas" type="number" value={form.parcN||""} onChange={v=>setForm(f=>({...f,parcN:v}))} placeholder="Ex: 3"/>
+                <Inp label="Vencimento da 1ª" type="date" value={form.parcVenc||""} onChange={v=>setForm(f=>({...f,parcVenc:v}))}/>
+                <Sel label="Intervalo" value={form.parcInt||"Mensal"} onChange={v=>setForm(f=>({...f,parcInt:v}))} options={["Mensal","Quinzenal","Semanal"]}/>
+              </div>
+              {Number(form.parcN)>1&&form.parcVenc?<div style={{fontSize:12,color:C.cafe,marginTop:6}}>{parcelasPlano(Number(form.valor),form.parcN,form.parcVenc,form.parcInt).map(x=><div key={x.n}>{x.n}/{Math.floor(Number(form.parcN))} — <b>{fmtBRL(x.valor)}</b> — vence {fmtDate(x.venc)}</div>)}</div>:<div style={{fontSize:11,color:C.oliva,marginTop:4}}>Preencha as parcelas e o 1º vencimento para ver a projeção. Entram no Financeiro como "a receber".</div>}
+            </div>}
             {form.tipo==="Fixo mensal"&&<Inp label="Dia de emissão mensal" type="number" value={form.diaEmissao} onChange={v=>setForm(f=>({...f,diaEmissao:v}))}/>}
             <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))} options={STATUS_PEDIDO_CONSUL}/>
           </div>
@@ -12009,10 +12054,17 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
       {modal==="fat"&&sel&&fatForm&&<Modal title="💰 Lançar faturamento do pacote" onClose={()=>{setFatForm(null);setModal(null);}}>
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
           {(()=>{const f=fatPacote(sel);return<div style={{background:C.linho,borderRadius:6,padding:"8px 12px",fontSize:12,display:"flex",gap:12,flexWrap:"wrap"}}><span>Pacote: <b>{fmtBRL(f.total)}</b></span><span>Já faturado: <b>{fmtBRL(f.faturado)}</b></span><span>Falta: <b style={{color:C.vermelho}}>{fmtBRL(f.falta)}</b></span></div>;})()}
-          <Inp label="Valor deste faturamento (R$)" type="number" value={fatForm.valor} onChange={v=>setFatForm(f=>({...f,valor:v}))}/>
+          <Inp label={Number(fatForm.parcelas)>1?"Valor TOTAL a parcelar (R$)":"Valor deste faturamento (R$)"} type="number" value={fatForm.valor} onChange={v=>setFatForm(f=>({...f,valor:v}))}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <Inp label="Parcelar em quantas vezes? (1 = sem parcelar)" type="number" value={fatForm.parcelas||"1"} onChange={v=>setFatForm(f=>({...f,parcelas:v}))}/>
+            <Sel label="Intervalo entre parcelas" value={fatForm.intervalo||"Mensal"} onChange={v=>setFatForm(f=>({...f,intervalo:v}))} options={["Mensal","Quinzenal","Semanal"]}/>
+          </div>
+          {Number(fatForm.parcelas)>1&&num(fatForm.valor)>0&&<div style={{background:"#FBF6EC",border:`1px solid ${C.areia}`,borderRadius:6,padding:"8px 12px",fontSize:12,color:C.cafe}}>
+            {fatForm.dataVencimento?parcelasPlano(num(fatForm.valor),fatForm.parcelas,fatForm.dataVencimento,fatForm.intervalo).map(x=><div key={x.n}>{x.n}/{Math.floor(Number(fatForm.parcelas))} — <b>{fmtBRL(x.valor)}</b> — vence {fmtDate(x.venc)}</div>):"Informe a data do 1º vencimento abaixo para ver as parcelas."}
+          </div>}
           <Inp label="Descrição" value={fatForm.desc} onChange={v=>setFatForm(f=>({...f,desc:v}))} placeholder="Ex: Parcela 1, Entrada, Dias 10 a 14/11"/>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-            <Inp label="Data de vencimento" type="date" value={fatForm.dataVencimento} onChange={v=>setFatForm(f=>({...f,dataVencimento:v}))}/>
+            <Inp label={Number(fatForm.parcelas)>1?"Vencimento da 1ª parcela":"Data de vencimento"} type="date" value={fatForm.dataVencimento} onChange={v=>setFatForm(f=>({...f,dataVencimento:v}))}/>
             <Sel label="Forma de pagamento" value={fatForm.formaPag} onChange={v=>setFatForm(f=>({...f,formaPag:v}))} options={["PIX","Boleto","Transferência","Dinheiro","Cartão"]}/>
           </div>
           <Inp label="Competência (mês da venda do pacote)" type="month" value={fatForm.mesCompetencia||""} onChange={v=>setFatForm(f=>({...f,mesCompetencia:v}))}/>
