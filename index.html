@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v139 · 2026-12-01 parcelas-fornecedor";
+const APP_BUILD = "v140 · 2026-12-01 forn-busca-pedidos-imagem";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -3893,7 +3893,7 @@ const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
 };
 
 // ═══ PARCELAS POR FORNECEDOR (Contas a Pagar): o que já foi pago e o que falta ═══
-const fornGrupos=(finance=[])=>{
+const fornGrupos=(finance=[],contas=[])=>{
   const desp=finance.filter(f=>f&&f.type==="despesa"&&!f.isTransferencia);
   const porForn=new Map();
   desp.forEach(f=>{
@@ -3905,7 +3905,7 @@ const fornGrupos=(finance=[])=>{
     const m=desc.match(/\((\d+)\/(\d+)\)\s*$/);
     const ck=f.compraId?"c:"+f.compraId:(m?"d:"+desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase():"avulso");
     if(!F.compras.has(ck))F.compras.set(ck,{titulo:ck==="avulso"?"Lançamentos avulsos":desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim()||"Compra parcelada",parcelado:ck!=="avulso",itens:[]});
-    F.compras.get(ck).itens.push({id:f.id,desc,venc:f.dataVencimento||f.vencimento||f.date||"",valor:Number(f.value||f.valor||0),pago:!!f.pago,valorPago:f.pago?vef(f):0,dataPag:f.dataPagamento||"",num:m?Number(m[1]):f.numParcela||null,cartao:!!f.cartaoContaId});
+    F.compras.get(ck).itens.push({id:f.id,contaTxt:[f.contaId,f.cartaoContaId].filter(Boolean).map(id=>(contas.find(c=>c.id===id)||{}).nome).filter((v,i,a)=>v&&a.indexOf(v)===i).join(" / "),desc,venc:f.dataVencimento||f.vencimento||f.date||"",valor:Number(f.value||f.valor||0),pago:!!f.pago,valorPago:f.pago?vef(f):0,dataPag:f.dataPagamento||"",num:m?Number(m[1]):f.numParcela||null,cartao:!!f.cartaoContaId});
   });
   return [...porForn.values()].map(F=>{
     const compras=[...F.compras.values()].map(c=>{
@@ -3918,13 +3918,25 @@ const fornGrupos=(finance=[])=>{
     return{nome:F.nome,compras,total,pago,falta:Math.max(0,total-pago),prox:prox?prox.venc:""};
   }).sort((a,b)=>(b.falta>0.009)-(a.falta>0.009)||String(a.prox||"9999").localeCompare(String(b.prox||"9999"))||a.nome.localeCompare(b.nome,"pt-BR"));
 };
-const ParcelasFornecedor=({finance=[],onClose})=>{
+const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=>{
+  const [busca,setBusca]=useState("");
+  const [vinc,setVinc]=useState(null);
   const [fForn,setFForn]=useState("");
   const [soAberto,setSoAberto]=useState(true);
   const [soParc,setSoParc]=useState(false);
-  const todos=fornGrupos(finance);
+  const todos=fornGrupos(finance,contas);
   const hojeS=hjLocal();
-  const lista=todos.filter(F=>(!fForn||F.nome===fForn)&&(!soAberto||F.falta>0.009)).map(F=>({...F,compras:F.compras.filter(c=>(!soParc||c.parcelado)&&(!soAberto||c.falta>0.009))})).filter(F=>F.compras.length>0);
+  const bq=normNome(busca);
+  const bate=(F,c,i)=>!bq||[F.nome,c.titulo,i&&i.desc,i&&i.contaTxt].some(t=>t&&normNome(t).includes(bq));
+  const lista=todos.filter(F=>(!fForn||F.nome===fForn)&&(!soAberto||F.falta>0.009)).map(F=>({...F,compras:F.compras.filter(c=>(!soParc||c.parcelado)&&(!soAberto||c.falta>0.009)&&(bate(F,c,null)||c.itens.some(i=>bate(F,c,i))))})).filter(F=>F.compras.length>0);
+  const nomesSug=[...new Set([...clients.map(c=>c.name),...todos.map(F=>F.nome).filter(n=>n!=="Sem fornecedor")])].filter(Boolean).sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const aplicarVinc=()=>{
+    const nome=String(vinc.nome||"").trim();
+    if(!nome){alert("Digite o nome do fornecedor.");return;}
+    const ids=new Set(vinc.ids);
+    setFinance&&setFinance(prev=>prev.map(x=>ids.has(x.id)?{...x,clientName:nome}:x));
+    setVinc(null);showSavedGlobal("Fornecedor vinculado nas parcelas desta compra.");
+  };
   const tot=lista.reduce((t,F)=>({v:t.v+F.compras.reduce((s,c)=>s+c.total,0),p:t.p+F.compras.reduce((s,c)=>s+c.pago,0)}),{v:0,p:0});
   const imprimir=()=>{
     const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
@@ -3935,6 +3947,7 @@ const ParcelasFornecedor=({finance=[],onClose})=>{
   <Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginBottom:10}}>
       <Sel label="Fornecedor" value={fForn} onChange={setFForn} options={[{v:"",l:"Todos os fornecedores"},...todos.map(F=>({v:F.nome,l:F.nome}))]}/>
+      <Inp label="Buscar (fornecedor, descrição da compra ou conta)" value={busca} onChange={setBusca} placeholder="Ex.: tinta, Nubank, Leroy..."/>
       <div style={{display:"flex",flexDirection:"column",gap:6,justifyContent:"flex-end",fontSize:12,color:C.cafe}}>
         <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={soAberto} onChange={e=>setSoAberto(e.target.checked)}/>Só o que ainda falta pagar</label>
         <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={soParc} onChange={e=>setSoParc(e.target.checked)}/>Só compras parceladas</label>
@@ -3952,17 +3965,24 @@ const ParcelasFornecedor=({finance=[],onClose})=>{
           <span style={{fontSize:12}}>pago <b style={{color:C.verde}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.pago,0))}</b> · falta <b style={{color:C.vermelho}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.falta,0))}</b></span>
         </div>
         {F.compras.map((c,ci)=>(<div key={ci} style={{padding:"8px 12px"}}>
-          <div style={{fontSize:12,fontWeight:700,color:C.oliva,marginBottom:4}}>{c.parcelado?"💳 ":"📄 "}{c.titulo} {c.parcelado&&<span style={{fontWeight:400}}>· {c.itens.filter(i=>i.pago).length} de {c.itens.length} parcelas pagas · falta {fmtBRL(c.falta)}</span>}</div>
+          <div style={{fontSize:12,fontWeight:700,color:C.oliva,marginBottom:4}}>{c.parcelado?"💳 ":"📄 "}{c.titulo} {c.parcelado&&<span style={{fontWeight:400}}>· {c.itens.filter(i=>i.pago).length} de {c.itens.length} parcelas pagas · falta {fmtBRL(c.falta)}</span>} {setFinance&&<button onClick={()=>setVinc({ids:c.itens.map(i=>i.id),nome:F.nome==="Sem fornecedor"?"":F.nome,titulo:c.titulo})} style={{marginLeft:6,fontSize:10,padding:"2px 8px",borderRadius:10,border:`1px solid ${C.areia}`,background:"#fff",color:C.cafe,cursor:"pointer"}}>🔗 {F.nome==="Sem fornecedor"?"Vincular fornecedor":"Trocar fornecedor"}</button>}</div>
           {c.itens.map((i,ix)=>{const atras=!i.pago&&i.venc&&i.venc<hojeS;return(
             <div key={i.id} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,alignItems:"center"}}>
               <span style={{width:46,color:C.oliva}}>{c.parcelado?`${i.num||ix+1}/${c.itens.length}`:"•"}</span>
-              <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span></span>
+              <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span>{i.contaTxt&&<span style={{color:C.oliva,fontSize:11}}> · 🏦 {i.contaTxt}</span>}</span>
               <b>{fmtBRL(i.valor)}</b>
               <span style={{width:110,textAlign:"right",fontWeight:700,color:i.pago?C.verde:atras?C.vermelho:C.dourado}}>{i.pago?`✓ Pago${i.dataPag?" "+fmtDate(i.dataPag).slice(0,5):""}`:atras?"Vencida":"Em aberto"}</span>
             </div>);})}
         </div>))}
       </div>))}
     </div>
+    {vinc&&<div style={{marginTop:10,padding:12,border:`2px solid ${C.dourado}`,borderRadius:8,background:C.linho}}>
+      <div style={{fontSize:12,fontWeight:700,color:C.cafe,marginBottom:6}}>🔗 Vincular fornecedor — {vinc.titulo} ({vinc.ids.length} lançamento(s))</div>
+      <input list="forn-sug" value={vinc.nome} onChange={e=>setVinc(v=>({...v,nome:e.target.value}))} placeholder="Escolha ou digite o nome do fornecedor" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,boxSizing:"border-box"}}/>
+      <datalist id="forn-sug">{nomesSug.map(n=><option key={n} value={n}/>)}</datalist>
+      <div style={{fontSize:11,color:C.oliva,margin:"6px 0"}}>Só o nome do fornecedor é alterado, em todas as parcelas desta compra. Valores, datas e pagamentos continuam como estão.</div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}><Btn sm v="ghost" onClick={()=>setVinc(null)}>Cancelar</Btn><Btn sm onClick={aplicarVinc}>Salvar</Btn></div>
+    </div>}
   </Modal>);
 };
 
@@ -4013,7 +4033,8 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   const getStatus=f=>{if(f.pagoParcial)return "parcial";if(f.pago)return "pago";if(isVencido(f))return "vencido";return "pendente";};
 
   const inPer=f=>{if(per==="dia")return f.date===today||f.dataVencimento===today;if(per==="mes")return f.date?.startsWith(mes)||f.dataVencimento?.startsWith(mes);if(per==="ano")return f.date?.startsWith(ano)||f.dataVencimento?.startsWith(ano);return true;};
-  const filtraBusca=f=>!buscaFin||f.desc?.toLowerCase().includes(buscaFin.toLowerCase())||f.clientName?.toLowerCase().includes(buscaFin.toLowerCase());
+  const contaNomeLanc=f=>[f.contaId,f.cartaoContaId].filter(Boolean).map(id=>(contas.find(c=>c.id===id)||{}).nome||"").join(" ");
+  const filtraBusca=f=>!buscaFin||f.desc?.toLowerCase().includes(buscaFin.toLowerCase())||f.clientName?.toLowerCase().includes(buscaFin.toLowerCase())||contaNomeLanc(f).toLowerCase().includes(buscaFin.toLowerCase());
   const filtraTipoNeg=f=>filtTipoNeg==="todos"||(f.tipoNegocio||"Artesanato")===filtTipoNeg;
   // o período escolhido (Hoje/Mês/Ano/Todos) vale pro painel do topo E pra lista — tudo muda junto
   const noPeriodo=(d)=>{if(!d)return false;if(per==="dia")return d===today;if(per==="mes")return d.startsWith(mes);if(per==="ano")return d.startsWith(ano);return true;};
@@ -4161,8 +4182,11 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   const saveForm=()=>{
     if(editId){
       const antigo=finance.find(x=>x.id===editId);
-      const novo={...antigo,...form,id:editId,value:Number(form.value)};
-      setFinance(prev=>prev.map(x=>x.id===editId?novo:x));
+      const {aplicarTodas,...formSem}=form;
+      const novo={...antigo,...formSem,id:editId,value:Number(form.value)};
+      const baseDesc=s=>String(s||"").replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase();
+      const irma=x=>x.type==="despesa"&&(antigo.compraId?x.compraId===antigo.compraId:baseDesc(x.desc)===baseDesc(antigo.desc));
+      setFinance(prev=>prev.map(x=>x.id===editId?novo:(aplicarTodas&&irma(x)?{...x,clientName:novo.clientName}:x)));
       const delta=efeitoConta(novo)-efeitoConta(antigo||{});
       if(delta&&novo.contaId===antigo?.contaId)setContas(prev=>prev.map(c=>c.id===novo.contaId?{...c,saldo:(c.saldo||0)+delta}:c));
       setFormModal(false);setEditId(null);showSavedGlobal("Lançamento atualizado!");
@@ -4460,7 +4484,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           return noPeriodo(f.dataVencimento||f.date)&&(mostrarPagos||!f.pago);
         };
         const base=finance.filter(f=>f.type===tipoAlvo&&!f.isTransferencia&&modoOk(f)&&filtraTipoNeg(f)&&(
-          !buscaFin||f.desc?.toLowerCase().includes(buscaFin.toLowerCase())||f.clientName?.toLowerCase().includes(buscaFin.toLowerCase())
+          !buscaFin||filtraBusca(f)
         ));
         const lista=[...base].sort((a,b)=>modoPer==="pago"?(a.dataPagamento||"").localeCompare(b.dataPagamento||""):(a.dataVencimento||"").localeCompare(b.dataVencimento||""));
         return(
@@ -4473,7 +4497,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           <div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap",alignItems:"center"}}>
             <div style={{flex:"1 1 200px",minWidth:160}}><Inp value={buscaFin} onChange={setBuscaFin} placeholder={tab==="rec"?"Buscar por cliente ou descrição...":"Buscar por fornecedor ou descrição..."}/></div>
             {tab!=="rec"&&<Btn sm v="ghost" onClick={()=>setVerForn(true)}>🏪 Parcelas por fornecedor</Btn>}
-            {verForn&&<ParcelasFornecedor finance={finance} onClose={()=>setVerForn(false)}/>}
+            {verForn&&<ParcelasFornecedor finance={finance} contas={contas} clients={clients} setFinance={setFinance} onClose={()=>setVerForn(false)}/>}
             <select value={filtTipoNeg} onChange={e=>setFiltTipoNeg(e.target.value)} style={{padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:3,fontSize:12,color:C.cafe,background:"#fff"}}>
               <option value="todos">Todas as frentes</option>
               {TIPOS_NEGOCIO.map(t=><option key={t} value={t}>{t==="Obras"?"Obra":t}</option>)}
@@ -4646,7 +4670,9 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                 </div>)}
               </div>;
             })()}
-          </div>          <Inp label="Valor (R$)" type="number" value={form.value} onChange={v=>setForm(f=>({...f,value:v}))}/>
+          </div>
+          {editId&&form.type==="despesa"&&(form.compraId||/\(\d+\/\d+\)\s*$/.test(String(form.desc||"")))&&<label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,color:C.cafe}}><input type="checkbox" checked={!!form.aplicarTodas} onChange={e=>setForm(f=>({...f,aplicarTodas:e.target.checked}))}/>Aplicar este fornecedor a todas as parcelas desta compra</label>}
+          <Inp label="Valor (R$)" type="number" value={form.value} onChange={v=>setForm(f=>({...f,value:v}))}/>
           {!form.fixa&&<>
             <Inp label="Data do lançamento" type="date" value={form.date} onChange={v=>setForm(f=>({...f,date:v}))}/>
             <Inp label="Data de vencimento" type="date" value={form.dataVencimento} onChange={v=>setForm(f=>({...f,dataVencimento:v}))}/>
@@ -5609,7 +5635,7 @@ const histClienteItens=(cliente,orders=[],finance=[])=>{
     const ids=new Set([p.financeiroId,...(p.atendimentos||[]).map(a=>a.financeiroId),...(p.medicoes||[]).filter(m=>m.status!=="Cancelado").map(m=>m.financeiroId),...(p.faturamentos||[]).map(x=>x.financeiroId)].filter(Boolean));
     const fs=rec.filter(f=>ids.has(f.id)||f.pedidoId===p.id);
     const soma=fs.reduce((s,f)=>s+Number(f.value||0),0);
-    itens.push({key:"c_"+p.id,area:"Consultoria",num:`Consultoria ${(rots[p.id]||{}).num||""}`.trim(),nome:p.servico||"Consultoria",total:Number(p.valor)>0?Number(p.valor):soma,data:p.dataInicio||"",parcelas:parcelasDe(fs)});
+    itens.push({key:"c_"+p.id,area:"Consultoria",emp:String(p.empresaTerceira||((rots[p.id]||{}).proj||{}).nome||"").trim(),num:`Consultoria ${(rots[p.id]||{}).num||""}`.trim(),nome:p.servico||"Consultoria",total:Number(p.valor)>0?Number(p.valor):soma,data:p.dataInicio||"",parcelas:parcelasDe(fs)});
   });
   const obrasOrd=(DADOS_CLI.obras||[]).filter(o=>o&&o.status!=="Orçamento"&&o.status!=="Cancelada"&&o.status!=="Cancelado"&&o.status!=="Recusado").slice().sort((a,b)=>String(a.dataInicio||"").localeCompare(String(b.dataInicio||"")));
   obrasOrd.forEach((o,i)=>{
@@ -5620,18 +5646,21 @@ const histClienteItens=(cliente,orders=[],finance=[])=>{
   });
   return itens.sort((a,b)=>String(b.data).localeCompare(String(a.data)));
 };
-const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos")=>{
+const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos",mostrarParc=true)=>{
   const W=1100,P=36,esc=2;
-  const cols=[{t:"N° pedido",w:120},{t:"Projeto / Produto",w:270},{t:"Valor total",w:110,r:1},{t:"Data compra",w:100},{t:"Parcela",w:70},{t:"Vencimento",w:100},{t:"Valor pago",w:110,r:1},{t:"Saldo a pagar",w:110,r:1}];
+  const cols=[{t:"N° pedido",w:140},{t:"Projeto / Produto",w:250},{t:"Valor total",w:110,r:1},{t:"Data compra",w:100},{t:"Parcela",w:70},{t:"Vencimento",w:100},{t:"Valor pago",w:110,r:1},{t:"Saldo a pagar",w:110,r:1}];
   const tw=cols.reduce((s,c)=>s+c.w,0),x0=(W-tw)/2;
   const meas=document.createElement("canvas").getContext("2d");meas.font="13px Arial";
   const quebra=(txt,larg,ctx)=>{const ps=String(txt||"").split(" ");const ls=[];let l="";ps.forEach(w=>{const t=l?l+" "+w:w;if(ctx.measureText(t).width>larg&&l){ls.push(l);l=w;}else l=t;});if(l)ls.push(l);return ls.slice(0,3);};
   const linhas=[];
   itens.forEach((it,idx)=>{
-    const ps=it.parcelas.length?it.parcelas:[{n:1,venc:it.data,valor:it.total,pago:0,sem:true}];
-    const nl=quebra(it.nome,cols[1].w-16,meas);const altNome=Math.max(1,nl.length)*18+14;
+    let ps=it.parcelas.length?it.parcelas:[{n:1,venc:it.data,valor:it.total,pago:0,sem:true}];
+    if(!mostrarParc){const ab=ps.filter(q=>q.valor-q.pago>0.009&&q.venc).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)));ps=[{n:1,resumo:it.parcelas.length>1?`${it.parcelas.length}x`:(it.parcelas.length?"1x":"—"),venc:ab.length?ab[0].venc:"",valor:it.total>0?it.total:ps.reduce((s,q)=>s+q.valor,0),pago:ps.reduce((s,q)=>s+q.pago,0)}];}
+    const nl=quebra(it.nome,cols[1].w-16,meas);
+    meas.font="bold 11px Arial";const el=it.emp?quebra(it.emp,cols[0].w-16,meas).slice(0,2):[];meas.font="13px Arial";
+    const altNome=Math.max(Math.max(1,nl.length)*18+14,30+el.length*14+18);
     const altP=Math.max(46,Math.ceil(altNome/ps.length));
-    linhas.push({it,ps,nl,altP,idx});
+    linhas.push({it,ps,nl,el,altP,idx});
   });
   const H=190+linhas.reduce((s,l)=>s+l.altP*l.ps.length,0)+130;
   const cv=document.createElement("canvas");cv.width=W*esc;cv.height=H*esc;const g=cv.getContext("2d");g.scale(esc,esc);
@@ -5654,7 +5683,8 @@ const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos")=>{
     const total=L.it.total>0?L.it.total:L.ps.reduce((s,p)=>s+p.valor,0);
     totC+=total;totP+=somaPago;
     g.font="bold 12px Arial";g.fillStyle="#6B4530";g.fillText(L.it.num,x0+10,y+22);
-    g.font="10px Arial";g.fillStyle="#C9A063";g.fillText(L.it.area.toUpperCase(),x0+10,y+36);
+    g.font="bold 11px Arial";g.fillStyle="#2E6B5E";L.el.forEach((t,i)=>g.fillText(t,x0+10,y+37+i*14));
+    g.font="10px Arial";g.fillStyle="#C9A063";g.fillText(L.it.area.toUpperCase(),x0+10,y+37+L.el.length*14+2);
     g.font="13px Arial";g.fillStyle="#2C1810";L.nl.forEach((t,i)=>g.fillText(t,x0+cols[0].w+8,y+22+i*18));
     g.textAlign="right";g.font="bold 13px Arial";g.fillStyle="#2C1810";g.fillText(fmtBRL(total),x0+cols[0].w+cols[1].w+cols[2].w-10,y+22);g.textAlign="left";
     g.font="13px Arial";g.fillStyle="#5B4636";g.fillText(L.it.data?fmtDate(L.it.data):"—",x0+cols[0].w+cols[1].w+cols[2].w+10,y+22);
@@ -5662,7 +5692,7 @@ const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos")=>{
       const py=y+i*L.altP;
       if(i>0){g.fillStyle="#E5D9C8";g.fillRect(x0+cols[0].w+cols[1].w+cols[2].w+cols[3].w,py,cols[4].w+cols[5].w+cols[6].w+cols[7].w,1);}
       let cx=x0+cols[0].w+cols[1].w+cols[2].w+cols[3].w;
-      g.font="13px Arial";g.fillStyle="#2C1810";g.fillText(`${p.n}/${L.ps.length}`,cx+10,py+22);cx+=cols[4].w;
+      g.font="13px Arial";g.fillStyle="#2C1810";g.fillText(p.resumo||`${p.n}/${L.ps.length}`,cx+10,py+22);cx+=cols[4].w;
       g.fillText(p.venc?fmtDate(p.venc):"—",cx+10,py+22);cx+=cols[5].w;
       g.textAlign="right";g.fillStyle="#2E6B5E";g.font="bold 13px Arial";g.fillText(fmtBRL(p.pago),cx+cols[6].w-10,py+22);cx+=cols[6].w;
       const saldo=Math.max(0,p.valor-p.pago);g.fillStyle=saldo>0.009?"#c0392b":"#2E6B5E";g.fillText(saldo>0.009?fmtBRL(saldo):"Quitado",cx+cols[7].w-10,py+22);g.textAlign="left";
@@ -5720,17 +5750,19 @@ const HistoricoImagem=({cliente,orders,finance,onClose})=>{
 };
 
 // ═══ RESUMO DE PEDIDOS (Financeiro): vendas x pago x saldo, por cliente e por frente ═══
-const PedidoCopiaImagem=({cliente,item,onClose})=>{
+const PedidoCopiaImagem=({cliente,itens,onClose})=>{
   const [img,setImg]=useState(null);
-  useEffect(()=>{const cv=histDesenhar(cliente,[item],"Simara Lobui","Cópia do pedido — negociação");cv.toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},[]);
-  const nomeArq=`pedido-${normNome(cliente.name).replace(/\s+/g,"-")}-${String(item.num).replace(/\s+/g,"-").toLowerCase()}.png`;
+  const [mostrarParc,setMostrarParc]=useState(true);
+  useEffect(()=>{const cv=histDesenhar(cliente,itens,"Simara Lobui",itens.length>1?"Pedidos — negociação":"Cópia do pedido — negociação",mostrarParc);cv.toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},[mostrarParc]);
+  const nomeArq=`pedido${itens.length>1?"s":""}-${normNome(cliente.name).replace(/\s+/g,"-")}${itens.length===1?"-"+String(itens[0].num).replace(/\s+/g,"-").toLowerCase():""}.png`;
   const baixar=()=>{if(!img)return;const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
   const compartilhar=async()=>{
     if(!img)return;
-    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`Cópia do pedido — ${cliente.name}`});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`${itens.length>1?"Pedidos":"Cópia do pedido"} — ${cliente.name}`});return;}}catch(e){if(e&&e.name==="AbortError")return;}
     baixar();showSavedGlobal("Imagem baixada — é só anexar no WhatsApp.");
   };
-  return(<Modal title={`🖼️ Cópia do pedido — ${cliente.name}`} onClose={onClose} wide>
+  return(<Modal title={`🖼️ ${itens.length>1?`${itens.length} pedidos`:"Cópia do pedido"} — ${cliente.name}`} onClose={onClose} wide>
+    <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13,color:C.cafe,marginBottom:8}}><input type="checkbox" checked={mostrarParc} onChange={e=>{setImg(null);setMostrarParc(e.target.checked);}}/>Mostrar parcelas (com vencimento, valor pago e saldo)</label>
     {img?<img src={img.url} alt="Cópia do pedido" style={{width:"100%",border:`1px solid ${C.areia}`,borderRadius:6}}/>:<div style={{padding:20,textAlign:"center",color:C.oliva}}>Gerando imagem...</div>}
     <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"flex-end",flexWrap:"wrap"}}><Btn v="ghost" onClick={onClose}>Fechar</Btn><Btn v="ghost" onClick={baixar}>⬇️ Baixar</Btn><Btn onClick={compartilhar}>📲 Enviar / compartilhar</Btn></div>
   </Modal>);
@@ -5741,6 +5773,7 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
   const [fSit,setFSit]=useState("Em aberto");
   const [copia,setCopia]=useState(null);
   const [imgCli,setImgCli]=useState(null);
+  const [selP,setSelP]=useState(()=>new Set());
   // todos os nomes de clientes que aparecem em cadastro, pedidos, consultoria e obras
   const nomes=(()=>{const m=new Map();
     [...clients.map(c=>c.name),...orders.map(o=>o.client),...(DADOS_CLI.consultoria||[]).map(c=>c.clienteNome),...(DADOS_CLI.obras||[]).map(o=>o.clienteNome)].filter(Boolean).forEach(n=>{const k=normNome(n);if(k&&!m.has(k))m.set(k,n);});
@@ -5760,6 +5793,16 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
     .sort((a,b)=>{const aa=a.saldo>0.009,bb=b.saldo>0.009;if(aa!==bb)return aa?-1:1;const va=a.venc||"9999",vb=b.venc||"9999";return va.localeCompare(vb)||a.nome.localeCompare(b.nome,"pt-BR");});
   const tot=filtradas.reduce((t,l)=>({v:t.v+l.total,p:t.p+l.pago,s:t.s+l.saldo}),{v:0,p:0,s:0});
   const hojeS=hjLocal();
+  const togP=k=>setSelP(s=>{const n=new Set(s);n.has(k)?n.delete(k):n.add(k);return n;});
+  const todosSel=filtradas.length>0&&filtradas.every(l=>selP.has(l.it.key));
+  const togTodos=()=>setSelP(s=>{const n=new Set(s);filtradas.forEach(l=>todosSel?n.delete(l.it.key):n.add(l.it.key));return n;});
+  const escolhidas=filtradas.filter(l=>selP.has(l.it.key));
+  const enviarSel=()=>{
+    if(!escolhidas.length){alert("Marque na lista os pedidos que quer enviar.");return;}
+    const clis=new Set(escolhidas.map(l=>normNome(l.nome)));
+    if(clis.size>1){alert("Marque pedidos de um cliente só. Para isso, escolha o cliente no filtro acima.");return;}
+    setCopia({cli:escolhidas[0].cli,itens:escolhidas.map(l=>l.it)});
+  };
   const imprimir=()=>{
     const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
     const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Resumo de pedidos</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;color:#2C1810;font-size:12px}h1{font:italic 22px Georgia,serif;margin:0 0 2px;color:#6B4530}.sub{color:#777;margin-bottom:10px}table{width:100%;border-collapse:collapse}th{background:#6B4530;color:#fff;text-align:left;padding:6px 8px;font-size:11px}td{padding:6px 8px;border-bottom:1px solid #E5D9C8}.r{text-align:right}tr:nth-child(even) td{background:#F7F1E6}.neg{color:#c0392b;font-weight:bold}.pos{color:#2E6B5E}tfoot td{font-weight:bold;border-top:2px solid #6B4530;background:#fff!important}</style></head><body><h1>Resumo de pedidos</h1><div class="sub">${e(fCli||"Todos os clientes")} · ${e(fTipo)} · ${e(fSit)} · emitido em ${new Date().toLocaleDateString("pt-BR")}</div><table><thead><tr><th>Cliente</th><th>N° pedido</th><th class="r">Valor venda</th><th class="r">Valor pago</th><th class="r">Saldo aberto</th><th>Vencimento</th></tr></thead><tbody>${filtradas.map(l=>`<tr><td>${e(l.nome)}</td><td>${e(l.it.num)} <small>(${e(l.it.area)})</small></td><td class="r">${fmtBRL(l.total)}</td><td class="r pos">${fmtBRL(l.pago)}</td><td class="r ${l.saldo>0.009?"neg":"pos"}">${l.saldo>0.009?fmtBRL(l.saldo):"Quitado"}</td><td>${l.venc?fmtDate(l.venc):"—"}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">TOTAL (${filtradas.length} pedido(s))</td><td class="r">${fmtBRL(tot.v)}</td><td class="r">${fmtBRL(tot.p)}</td><td class="r">${fmtBRL(tot.s)}</td><td></td></tr></tfoot></table></body></html>`;
@@ -5776,6 +5819,7 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
     </div>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
       <Btn sm v="ghost" onClick={imprimir}>🖨 Imprimir relatório</Btn>
+      <Btn sm onClick={enviarSel}>🖼️ Enviar pedidos marcados{escolhidas.length?` (${escolhidas.length})`:""}</Btn>
       {fCli&&<Btn sm v="ghost" onClick={()=>setImgCli(clients.find(c=>normNome(c.name)===normNome(fCli))||{name:fCli})}>🖼️ Resumo do cliente em imagem</Btn>}
     </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:12}}>
@@ -5784,24 +5828,26 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
     <div style={{overflowX:"auto",background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8}}>
       <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:760}}>
         <thead><tr style={{background:C.cafe,color:"#fff",textAlign:"left"}}>
+          <th style={{padding:"9px 10px",width:28}}><input type="checkbox" checked={todosSel} onChange={togTodos} title="Marcar todos da lista"/></th>
           {["Cliente","N° pedido","Valor venda","Valor pago","Saldo aberto","Vencimento",""].map((t,i)=><th key={i} style={{padding:"9px 10px",fontSize:11,textAlign:[2,3,4].includes(i)?"right":"left"}}>{t}</th>)}
         </tr></thead>
         <tbody>
-          {filtradas.length===0&&<tr><td colSpan={7} style={{padding:22,textAlign:"center",color:C.oliva,fontStyle:"italic"}}>Nenhum pedido encontrado com esses filtros.</td></tr>}
+          {filtradas.length===0&&<tr><td colSpan={8} style={{padding:22,textAlign:"center",color:C.oliva,fontStyle:"italic"}}>Nenhum pedido encontrado com esses filtros.</td></tr>}
           {filtradas.map((l,i)=>{const atras=l.venc&&l.venc<hojeS&&l.saldo>0.009;return(
             <tr key={l.it.key} style={{borderBottom:`1px solid ${C.linho}`,background:i%2?"#FDFBF7":"#fff"}}>
+              <td style={{padding:"9px 10px"}}><input type="checkbox" checked={selP.has(l.it.key)} onChange={()=>togP(l.it.key)}/></td>
               <td style={{padding:"9px 10px",fontWeight:600,color:C.cafe}}>{l.nome}</td>
-              <td style={{padding:"9px 10px"}}><b>{l.it.num}</b> <span style={{fontSize:9,color:C.dourado,fontWeight:700}}>{l.it.area.toUpperCase()}</span><div style={{fontSize:11,color:C.oliva}}>{l.it.nome}</div></td>
+              <td style={{padding:"9px 10px"}}><b>{l.it.num}</b> <span style={{fontSize:9,color:C.dourado,fontWeight:700}}>{l.it.area.toUpperCase()}</span>{l.it.emp&&<div style={{fontSize:11,fontWeight:700,color:C.verde}}>{l.it.emp}</div>}<div style={{fontSize:11,color:C.oliva}}>{l.it.nome}</div></td>
               <td style={{padding:"9px 10px",textAlign:"right"}}>{fmtBRL(l.total)}</td>
               <td style={{padding:"9px 10px",textAlign:"right",color:C.verde,fontWeight:600}}>{fmtBRL(l.pago)}</td>
               <td style={{padding:"9px 10px",textAlign:"right",fontWeight:700,color:l.saldo>0.009?C.vermelho:C.verde}}>{l.saldo>0.009?fmtBRL(l.saldo):"Quitado"}</td>
               <td style={{padding:"9px 10px",color:atras?C.vermelho:C.cafe,fontWeight:atras?700:400}}>{l.venc?fmtDate(l.venc):(l.semLanc&&l.saldo>0.009?<span style={{fontSize:11,color:C.oliva}}>sem parcelas lançadas</span>:"—")}{atras&&<div style={{fontSize:10}}>vencido</div>}</td>
-              <td style={{padding:"9px 10px"}}><Btn sm v="ghost" onClick={()=>setCopia({cli:l.cli,item:l.it})}>🖼️ Enviar cópia</Btn></td>
+              <td style={{padding:"9px 10px"}}><Btn sm v="ghost" onClick={()=>setCopia({cli:l.cli,itens:[l.it]})}>🖼️ Enviar cópia</Btn></td>
             </tr>);})}
         </tbody>
       </table>
     </div>
-    {copia&&<PedidoCopiaImagem cliente={copia.cli} item={copia.item} onClose={()=>setCopia(null)}/>}
+    {copia&&<PedidoCopiaImagem cliente={copia.cli} itens={copia.itens} onClose={()=>setCopia(null)}/>}
     {imgCli&&<HistoricoImagem cliente={imgCli} orders={orders} finance={finance} onClose={()=>setImgCli(null)}/>}
   </div>);
 };
