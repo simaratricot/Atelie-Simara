@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v140 · 2026-12-01 forn-busca-pedidos-imagem";
+const APP_BUILD = "v142 · 2026-12-01 quadro-mensal-parcelas";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -3921,6 +3921,7 @@ const fornGrupos=(finance=[],contas=[])=>{
 const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=>{
   const [busca,setBusca]=useState("");
   const [vinc,setVinc]=useState(null);
+  const [ed,setEd]=useState(null);
   const [fForn,setFForn]=useState("");
   const [soAberto,setSoAberto]=useState(true);
   const [soParc,setSoParc]=useState(false);
@@ -3930,6 +3931,10 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
   const bate=(F,c,i)=>!bq||[F.nome,c.titulo,i&&i.desc,i&&i.contaTxt].some(t=>t&&normNome(t).includes(bq));
   const lista=todos.filter(F=>(!fForn||F.nome===fForn)&&(!soAberto||F.falta>0.009)).map(F=>({...F,compras:F.compras.filter(c=>(!soParc||c.parcelado)&&(!soAberto||c.falta>0.009)&&(bate(F,c,null)||c.itens.some(i=>bate(F,c,i))))})).filter(F=>F.compras.length>0);
   const nomesSug=[...new Set([...clients.map(c=>c.name),...todos.map(F=>F.nome).filter(n=>n!=="Sem fornecedor")])].filter(Boolean).sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const salvarEd=()=>{
+    setFinance&&setFinance(prev=>prev.map(x=>x.id===ed.id?{...x,clientName:String(ed.clientName||"").trim(),desc:ed.desc,dataVencimento:ed.dataVencimento||x.dataVencimento,...(ed.pago?{}:{value:Number(ed.value)||0})}:x));
+    setEd(null);showSavedGlobal("Lançamento atualizado!");
+  };
   const aplicarVinc=()=>{
     const nome=String(vinc.nome||"").trim();
     if(!nome){alert("Digite o nome do fornecedor.");return;}
@@ -3971,11 +3976,24 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
               <span style={{width:46,color:C.oliva}}>{c.parcelado?`${i.num||ix+1}/${c.itens.length}`:"•"}</span>
               <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span>{i.contaTxt&&<span style={{color:C.oliva,fontSize:11}}> · 🏦 {i.contaTxt}</span>}</span>
               <b>{fmtBRL(i.valor)}</b>
+              {setFinance&&<button title="Editar este lançamento" onClick={()=>{setVinc(null);setEd({id:i.id,clientName:F.nome==="Sem fornecedor"?"":F.nome,desc:i.desc,dataVencimento:i.venc,value:i.valor,pago:i.pago});}} style={{border:`1px solid ${C.areia}`,background:"#fff",borderRadius:6,cursor:"pointer",fontSize:12,padding:"1px 6px"}}>✏️</button>}
               <span style={{width:110,textAlign:"right",fontWeight:700,color:i.pago?C.verde:atras?C.vermelho:C.dourado}}>{i.pago?`✓ Pago${i.dataPag?" "+fmtDate(i.dataPag).slice(0,5):""}`:atras?"Vencida":"Em aberto"}</span>
             </div>);})}
         </div>))}
       </div>))}
     </div>
+    {ed&&<div style={{marginTop:10,padding:12,border:`2px solid ${C.dourado}`,borderRadius:8,background:C.linho}}>
+      <div style={{fontSize:12,fontWeight:700,color:C.cafe,marginBottom:8}}>✏️ Editar lançamento</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:8}}>
+        <div><label style={{fontSize:10,fontWeight:600,color:C.oliva,textTransform:"uppercase"}}>Fornecedor</label>
+          <input list="forn-sug" value={ed.clientName} onChange={e=>setEd(v=>({...v,clientName:e.target.value}))} placeholder="Nome do fornecedor" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,boxSizing:"border-box"}}/></div>
+        <Inp label="Descrição" value={ed.desc} onChange={v=>setEd(x=>({...x,desc:v}))}/>
+        <Inp label="Vencimento" type="date" value={ed.dataVencimento} onChange={v=>setEd(x=>({...x,dataVencimento:v}))}/>
+        <Inp label={ed.pago?"Valor (já pago, não altera)":"Valor (R$)"} type="number" value={ed.value} onChange={v=>{if(!ed.pago)setEd(x=>({...x,value:v}));}}/>
+      </div>
+      <datalist id="forn-sug">{nomesSug.map(n=><option key={n} value={n}/>)}</datalist>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:8}}><Btn sm v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn><Btn sm onClick={salvarEd}>Salvar</Btn></div>
+    </div>}
     {vinc&&<div style={{marginTop:10,padding:12,border:`2px solid ${C.dourado}`,borderRadius:8,background:C.linho}}>
       <div style={{fontSize:12,fontWeight:700,color:C.cafe,marginBottom:6}}>🔗 Vincular fornecedor — {vinc.titulo} ({vinc.ids.length} lançamento(s))</div>
       <input list="forn-sug" value={vinc.nome} onChange={e=>setVinc(v=>({...v,nome:e.target.value}))} placeholder="Escolha ou digite o nome do fornecedor" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,boxSizing:"border-box"}}/>
@@ -5774,6 +5792,7 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
   const [copia,setCopia]=useState(null);
   const [imgCli,setImgCli]=useState(null);
   const [selP,setSelP]=useState(()=>new Set());
+  const [mesAb,setMesAb]=useState("");
   // todos os nomes de clientes que aparecem em cadastro, pedidos, consultoria e obras
   const nomes=(()=>{const m=new Map();
     [...clients.map(c=>c.name),...orders.map(o=>o.client),...(DADOS_CLI.consultoria||[]).map(c=>c.clienteNome),...(DADOS_CLI.obras||[]).map(o=>o.clienteNome)].filter(Boolean).forEach(n=>{const k=normNome(n);if(k&&!m.has(k))m.set(k,n);});
@@ -5793,6 +5812,16 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
     .sort((a,b)=>{const aa=a.saldo>0.009,bb=b.saldo>0.009;if(aa!==bb)return aa?-1:1;const va=a.venc||"9999",vb=b.venc||"9999";return va.localeCompare(vb)||a.nome.localeCompare(b.nome,"pt-BR");});
   const tot=filtradas.reduce((t,l)=>({v:t.v+l.total,p:t.p+l.pago,s:t.s+l.saldo}),{v:0,p:0,s:0});
   const hojeS=hjLocal();
+  const MESES_N=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+  const porMes=(()=>{const m={};
+    filtradas.forEach(l=>{const np=l.it.parcelas.length;l.it.parcelas.forEach(p=>{
+      if(!p.venc)return;const k=String(p.venc).slice(0,7);
+      if(!m[k])m[k]={k,v:0,pg:0,itens:[]};
+      m[k].v+=p.valor;m[k].pg+=Math.min(p.pago,p.valor);
+      m[k].itens.push({cli:l.nome,num:l.it.num,emp:l.it.emp,n:p.n,de:np,venc:p.venc,valor:p.valor,pago:p.pago});
+    });});
+    return Object.values(m).sort((a,b)=>a.k.localeCompare(b.k));})();
+  const mesAtualK=hojeS.slice(0,7);
   const togP=k=>setSelP(s=>{const n=new Set(s);n.has(k)?n.delete(k):n.add(k);return n;});
   const todosSel=filtradas.length>0&&filtradas.every(l=>selP.has(l.it.key));
   const togTodos=()=>setSelP(s=>{const n=new Set(s);filtradas.forEach(l=>todosSel?n.delete(l.it.key):n.add(l.it.key));return n;});
@@ -5825,6 +5854,24 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:12}}>
       {[["Valor das vendas",tot.v,C.cafe],["Valor pago",tot.p,C.verde],["Saldo em aberto",tot.s,tot.s>0.009?C.vermelho:C.verde]].map(([t,v,c])=>(<div key={t} style={{background:C.linho,borderRadius:8,padding:"10px 14px",borderLeft:`4px solid ${c}`}}><div style={{fontSize:10,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>{t}</div><div style={{fontSize:18,fontWeight:700,color:c}}>{fmtBRL(v)}</div></div>))}
     </div>
+    {porMes.length>0&&<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,marginBottom:14,overflow:"hidden"}}>
+      <div style={{padding:"10px 14px",background:C.linho,fontSize:14,fontWeight:700,color:C.cafe}}>📅 Parcelas mês a mês <span style={{fontSize:11,fontWeight:400,color:C.oliva}}>· {fCli||"todos os clientes"} · vai de {MESES_N[Number(porMes[0].k.slice(5))-1]}/{porMes[0].k.slice(0,4)} até {MESES_N[Number(porMes[porMes.length-1].k.slice(5))-1]}/{porMes[porMes.length-1].k.slice(0,4)}</span></div>
+      <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:520}}>
+        <thead><tr style={{textAlign:"left",color:C.oliva,fontSize:11}}><th style={{padding:"7px 12px"}}>Mês</th><th style={{padding:"7px 8px",textAlign:"right"}}>Parcelas</th><th style={{padding:"7px 8px",textAlign:"right"}}>Valor</th><th style={{padding:"7px 8px",textAlign:"right"}}>Pago</th><th style={{padding:"7px 12px",textAlign:"right"}}>A pagar</th></tr></thead>
+        <tbody>{porMes.map(m=>{const falta=Math.max(0,m.v-m.pg);const atras=m.k<mesAtualK&&falta>0.009;const aberto=mesAb===m.k;return(<React.Fragment key={m.k}>
+          <tr onClick={()=>setMesAb(aberto?"":m.k)} style={{cursor:"pointer",borderTop:`1px solid ${C.linho}`,background:m.k===mesAtualK?"#FBF3E2":"#fff"}}>
+            <td style={{padding:"8px 12px",fontWeight:700,color:atras?C.vermelho:C.cafe}}>{aberto?"▾":"▸"} {MESES_N[Number(m.k.slice(5))-1]}/{m.k.slice(0,4)}{m.k===mesAtualK&&<span style={{fontSize:10,color:C.dourado,marginLeft:6}}>mês atual</span>}{atras&&<span style={{fontSize:10,marginLeft:6}}>atrasado</span>}</td>
+            <td style={{padding:"8px",textAlign:"right"}}>{m.itens.length}</td>
+            <td style={{padding:"8px",textAlign:"right"}}>{fmtBRL(m.v)}</td>
+            <td style={{padding:"8px",textAlign:"right",color:C.verde}}>{fmtBRL(m.pg)}</td>
+            <td style={{padding:"8px 12px",textAlign:"right",fontWeight:700,color:falta>0.009?C.vermelho:C.verde}}>{falta>0.009?fmtBRL(falta):"Quitado"}</td>
+          </tr>
+          {aberto&&<tr><td colSpan={5} style={{padding:"4px 12px 10px 28px",background:"#FDFBF7"}}>{m.itens.slice().sort((a,b)=>String(a.venc).localeCompare(String(b.venc))).map((i,ix)=>(<div key={ix} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,flexWrap:"wrap"}}>
+            <span style={{width:84,color:C.oliva}}>{fmtDate(i.venc)}</span><span style={{flex:1,minWidth:160,color:C.cafe}}><b>{i.cli}</b> · {i.num}{i.emp?` · ${i.emp}`:""} · parcela {i.n}/{i.de}</span><b>{fmtBRL(i.valor)}</b><span style={{width:90,textAlign:"right",color:i.valor-i.pago>0.009?C.vermelho:C.verde,fontWeight:700}}>{i.valor-i.pago>0.009?"em aberto":"✓ pago"}</span></div>))}</td></tr>}
+        </React.Fragment>);})}
+          <tr style={{borderTop:`2px solid ${C.cafe}`,fontWeight:700}}><td style={{padding:"8px 12px"}}>Total</td><td style={{padding:"8px",textAlign:"right"}}>{porMes.reduce((s,m)=>s+m.itens.length,0)}</td><td style={{padding:"8px",textAlign:"right"}}>{fmtBRL(porMes.reduce((s,m)=>s+m.v,0))}</td><td style={{padding:"8px",textAlign:"right",color:C.verde}}>{fmtBRL(porMes.reduce((s,m)=>s+m.pg,0))}</td><td style={{padding:"8px 12px",textAlign:"right",color:C.vermelho}}>{fmtBRL(Math.max(0,porMes.reduce((s,m)=>s+m.v-m.pg,0)))}</td></tr>
+        </tbody></table></div>
+    </div>}
     <div style={{overflowX:"auto",background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8}}>
       <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:760}}>
         <thead><tr style={{background:C.cafe,color:"#fff",textAlign:"left"}}>
