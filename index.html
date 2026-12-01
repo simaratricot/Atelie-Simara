@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v136 · 2026-11-30 diario-no-menu-consultoria";
+const APP_BUILD = "v139 · 2026-12-01 parcelas-fornecedor";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1228,6 +1228,7 @@ const NAV = [
   {k:"production",i:"⟡",l:"Produção"},
   {k:"stock",i:"◇",l:"Estoque"},
   {k:"fin_receber",i:"💰",l:"Contas a Receber"},
+  {k:"fin_resumo",i:"🧾",l:"Resumo de pedidos"},
   {k:"fin_pagar",i:"📄",l:"Contas a Pagar"},
   {k:"fin_cartoes",i:"💳",l:"Cartões"},
   {k:"fin_fluxo",i:"◉",l:"Fluxo de Caixa"},
@@ -1268,7 +1269,7 @@ const NAV_GROUPS=[
   {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
   {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
-  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
+  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_resumo,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
   {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
   {label:"Minha Rotina",items:[NAV_BY_KEY.hoje,NAV_BY_KEY.agenda,NAV_BY_KEY.jornada,NAV_BY_KEY.metas,NAV_BY_KEY.diario,NAV_BY_KEY.projects]},
   {label:"Configurações",items:[NAV_BY_KEY.cfg_empresas,NAV_BY_KEY.cfg_backup]},
@@ -3891,7 +3892,82 @@ const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
   );
 };
 
+// ═══ PARCELAS POR FORNECEDOR (Contas a Pagar): o que já foi pago e o que falta ═══
+const fornGrupos=(finance=[])=>{
+  const desp=finance.filter(f=>f&&f.type==="despesa"&&!f.isTransferencia);
+  const porForn=new Map();
+  desp.forEach(f=>{
+    const nome=String(f.clientName||f.fornecedor||"").trim()||"Sem fornecedor";
+    const k=normNome(nome);
+    if(!porForn.has(k))porForn.set(k,{nome,compras:new Map()});
+    const F=porForn.get(k);
+    const desc=String(f.desc||f.descricao||"");
+    const m=desc.match(/\((\d+)\/(\d+)\)\s*$/);
+    const ck=f.compraId?"c:"+f.compraId:(m?"d:"+desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase():"avulso");
+    if(!F.compras.has(ck))F.compras.set(ck,{titulo:ck==="avulso"?"Lançamentos avulsos":desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim()||"Compra parcelada",parcelado:ck!=="avulso",itens:[]});
+    F.compras.get(ck).itens.push({id:f.id,desc,venc:f.dataVencimento||f.vencimento||f.date||"",valor:Number(f.value||f.valor||0),pago:!!f.pago,valorPago:f.pago?vef(f):0,dataPag:f.dataPagamento||"",num:m?Number(m[1]):f.numParcela||null,cartao:!!f.cartaoContaId});
+  });
+  return [...porForn.values()].map(F=>{
+    const compras=[...F.compras.values()].map(c=>{
+      c.itens.sort((a,b)=>(a.num||0)-(b.num||0)||String(a.venc).localeCompare(String(b.venc)));
+      const total=c.itens.reduce((s,i)=>s+i.valor,0),pago=c.itens.reduce((s,i)=>s+(i.pago?i.valorPago:0),0);
+      return{...c,total,pago,falta:Math.max(0,total-pago)};
+    }).sort((a,b)=>(a.parcelado===b.parcelado?0:a.parcelado?-1:1)||a.titulo.localeCompare(b.titulo,"pt-BR"));
+    const total=compras.reduce((s,c)=>s+c.total,0),pago=compras.reduce((s,c)=>s+c.pago,0);
+    const prox=compras.flatMap(c=>c.itens).filter(i=>!i.pago&&i.venc).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)))[0];
+    return{nome:F.nome,compras,total,pago,falta:Math.max(0,total-pago),prox:prox?prox.venc:""};
+  }).sort((a,b)=>(b.falta>0.009)-(a.falta>0.009)||String(a.prox||"9999").localeCompare(String(b.prox||"9999"))||a.nome.localeCompare(b.nome,"pt-BR"));
+};
+const ParcelasFornecedor=({finance=[],onClose})=>{
+  const [fForn,setFForn]=useState("");
+  const [soAberto,setSoAberto]=useState(true);
+  const [soParc,setSoParc]=useState(false);
+  const todos=fornGrupos(finance);
+  const hojeS=hjLocal();
+  const lista=todos.filter(F=>(!fForn||F.nome===fForn)&&(!soAberto||F.falta>0.009)).map(F=>({...F,compras:F.compras.filter(c=>(!soParc||c.parcelado)&&(!soAberto||c.falta>0.009))})).filter(F=>F.compras.length>0);
+  const tot=lista.reduce((t,F)=>({v:t.v+F.compras.reduce((s,c)=>s+c.total,0),p:t.p+F.compras.reduce((s,c)=>s+c.pago,0)}),{v:0,p:0});
+  const imprimir=()=>{
+    const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Parcelas por fornecedor</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#2C1810;font-size:12px}h1{font:italic 22px Georgia,serif;color:#6B4530;margin:0 0 2px}.sub{color:#777;margin-bottom:10px}h2{font-size:14px;margin:16px 0 2px;color:#6B4530;border-bottom:2px solid #C9A063;padding-bottom:2px}h3{font-size:12px;margin:8px 0 3px}table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:#F1E3C9;text-align:left;padding:4px 6px;font-size:10px}td{padding:4px 6px;border-bottom:1px solid #E5D9C8}.r{text-align:right}.ok{color:#2E6B5E}.ab{color:#c0392b;font-weight:bold}</style></head><body><h1>Parcelas por fornecedor</h1><div class="sub">Emitido em ${new Date().toLocaleDateString("pt-BR")} · Total ${fmtBRL(tot.v)} · Pago ${fmtBRL(tot.p)} · Falta ${fmtBRL(Math.max(0,tot.v-tot.p))}</div>${lista.map(F=>`<h2>${e(F.nome)} — pago ${fmtBRL(F.compras.reduce((s,c)=>s+c.pago,0))} · falta ${fmtBRL(F.compras.reduce((s,c)=>s+c.falta,0))}</h2>${F.compras.map(c=>`<h3>${e(c.titulo)}</h3><table><thead><tr><th>Parcela</th><th>Vencimento</th><th class="r">Valor</th><th>Situação</th></tr></thead><tbody>${c.itens.map((i,ix)=>`<tr><td>${i.num||ix+1}${c.parcelado?"/"+c.itens.length:""} ${c.parcelado?"":e(i.desc)}</td><td>${i.venc?fmtDate(i.venc):"—"}</td><td class="r">${fmtBRL(i.valor)}</td><td class="${i.pago?"ok":"ab"}">${i.pago?"Pago"+(i.dataPag?" em "+fmtDate(i.dataPag):""):"Em aberto"}</td></tr>`).join("")}</tbody></table>`).join("")}`).join("")}</body></html>`;
+    evAbrirImprimir(html);
+  };
+  return(
+  <Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginBottom:10}}>
+      <Sel label="Fornecedor" value={fForn} onChange={setFForn} options={[{v:"",l:"Todos os fornecedores"},...todos.map(F=>({v:F.nome,l:F.nome}))]}/>
+      <div style={{display:"flex",flexDirection:"column",gap:6,justifyContent:"flex-end",fontSize:12,color:C.cafe}}>
+        <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={soAberto} onChange={e=>setSoAberto(e.target.checked)}/>Só o que ainda falta pagar</label>
+        <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={soParc} onChange={e=>setSoParc(e.target.checked)}/>Só compras parceladas</label>
+      </div>
+    </div>
+    <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:10,fontSize:13}}>
+      <span>Total: <b>{fmtBRL(tot.v)}</b></span><span style={{color:C.verde}}>Pago: <b>{fmtBRL(tot.p)}</b></span><span style={{color:C.vermelho}}>Falta: <b>{fmtBRL(Math.max(0,tot.v-tot.p))}</b></span>
+      <Btn sm v="ghost" onClick={imprimir}>🖨 Imprimir</Btn>
+    </div>
+    <div style={{maxHeight:"60vh",overflowY:"auto"}}>
+      {lista.length===0&&<div style={{padding:20,textAlign:"center",color:C.oliva,fontStyle:"italic"}}>Nenhuma conta a pagar encontrada com esses filtros.</div>}
+      {lista.map(F=>(<div key={F.nome} style={{border:`1px solid ${C.areia}`,borderRadius:8,marginBottom:10,background:"#fff"}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",padding:"9px 12px",background:C.linho,borderRadius:"8px 8px 0 0"}}>
+          <b style={{color:C.cafe}}>🏪 {F.nome}</b>
+          <span style={{fontSize:12}}>pago <b style={{color:C.verde}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.pago,0))}</b> · falta <b style={{color:C.vermelho}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.falta,0))}</b></span>
+        </div>
+        {F.compras.map((c,ci)=>(<div key={ci} style={{padding:"8px 12px"}}>
+          <div style={{fontSize:12,fontWeight:700,color:C.oliva,marginBottom:4}}>{c.parcelado?"💳 ":"📄 "}{c.titulo} {c.parcelado&&<span style={{fontWeight:400}}>· {c.itens.filter(i=>i.pago).length} de {c.itens.length} parcelas pagas · falta {fmtBRL(c.falta)}</span>}</div>
+          {c.itens.map((i,ix)=>{const atras=!i.pago&&i.venc&&i.venc<hojeS;return(
+            <div key={i.id} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,alignItems:"center"}}>
+              <span style={{width:46,color:C.oliva}}>{c.parcelado?`${i.num||ix+1}/${c.itens.length}`:"•"}</span>
+              <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span></span>
+              <b>{fmtBRL(i.valor)}</b>
+              <span style={{width:110,textAlign:"right",fontWeight:700,color:i.pago?C.verde:atras?C.vermelho:C.dourado}}>{i.pago?`✓ Pago${i.dataPag?" "+fmtDate(i.dataPag).slice(0,5):""}`:atras?"Vencida":"Em aberto"}</span>
+            </div>);})}
+        </div>))}
+      </div>))}
+    </div>
+  </Modal>);
+};
+
 const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS}) => {
+  const [verForn,setVerForn]=useState(false);
   const [tab,setTab]=useState(initialTab);
   const [filtTipoNeg,setFiltTipoNeg]=useState("todos");
   const [catModal,setCatModal]=useState(null); // {tipo:"despesa"|"receita"}
@@ -4396,6 +4472,8 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           </div>
           <div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap",alignItems:"center"}}>
             <div style={{flex:"1 1 200px",minWidth:160}}><Inp value={buscaFin} onChange={setBuscaFin} placeholder={tab==="rec"?"Buscar por cliente ou descrição...":"Buscar por fornecedor ou descrição..."}/></div>
+            {tab!=="rec"&&<Btn sm v="ghost" onClick={()=>setVerForn(true)}>🏪 Parcelas por fornecedor</Btn>}
+            {verForn&&<ParcelasFornecedor finance={finance} onClose={()=>setVerForn(false)}/>}
             <select value={filtTipoNeg} onChange={e=>setFiltTipoNeg(e.target.value)} style={{padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:3,fontSize:12,color:C.cafe,background:"#fff"}}>
               <option value="todos">Todas as frentes</option>
               {TIPOS_NEGOCIO.map(t=><option key={t} value={t}>{t==="Obras"?"Obra":t}</option>)}
@@ -5542,7 +5620,7 @@ const histClienteItens=(cliente,orders=[],finance=[])=>{
   });
   return itens.sort((a,b)=>String(b.data).localeCompare(String(a.data)));
 };
-const histDesenhar=(cliente,itens,marca)=>{
+const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos")=>{
   const W=1100,P=36,esc=2;
   const cols=[{t:"N° pedido",w:120},{t:"Projeto / Produto",w:270},{t:"Valor total",w:110,r:1},{t:"Data compra",w:100},{t:"Parcela",w:70},{t:"Vencimento",w:100},{t:"Valor pago",w:110,r:1},{t:"Saldo a pagar",w:110,r:1}];
   const tw=cols.reduce((s,c)=>s+c.w,0),x0=(W-tw)/2;
@@ -5561,7 +5639,7 @@ const histDesenhar=(cliente,itens,marca)=>{
   g.fillStyle="#6B4530";g.fillRect(0,0,W,110);
   g.fillStyle="#C9A063";g.fillRect(0,110,W,4);
   g.fillStyle="#FDFBF7";g.font="italic 30px Georgia,serif";g.fillText(marca||"Simara Lobui",P,50);
-  g.font="14px Arial";g.fillStyle="#E5D9C8";g.fillText("Resumo de compras e pedidos",P,76);
+  g.font="14px Arial";g.fillStyle="#E5D9C8";g.fillText(titulo,P,76);
   g.font="bold 18px Arial";g.fillStyle="#FDFBF7";g.textAlign="right";g.fillText(cliente.name||"",W-P,50);g.font="12px Arial";g.fillStyle="#E5D9C8";g.fillText("Emitido em "+new Date().toLocaleDateString("pt-BR"),W-P,76);g.textAlign="left";
   let y=140;
   g.fillStyle="#6B4530";g.fillRect(x0,y,tw,34);
@@ -5641,6 +5719,93 @@ const HistoricoImagem=({cliente,orders,finance,onClose})=>{
     </Modal>);
 };
 
+// ═══ RESUMO DE PEDIDOS (Financeiro): vendas x pago x saldo, por cliente e por frente ═══
+const PedidoCopiaImagem=({cliente,item,onClose})=>{
+  const [img,setImg]=useState(null);
+  useEffect(()=>{const cv=histDesenhar(cliente,[item],"Simara Lobui","Cópia do pedido — negociação");cv.toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},[]);
+  const nomeArq=`pedido-${normNome(cliente.name).replace(/\s+/g,"-")}-${String(item.num).replace(/\s+/g,"-").toLowerCase()}.png`;
+  const baixar=()=>{if(!img)return;const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
+  const compartilhar=async()=>{
+    if(!img)return;
+    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`Cópia do pedido — ${cliente.name}`});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    baixar();showSavedGlobal("Imagem baixada — é só anexar no WhatsApp.");
+  };
+  return(<Modal title={`🖼️ Cópia do pedido — ${cliente.name}`} onClose={onClose} wide>
+    {img?<img src={img.url} alt="Cópia do pedido" style={{width:"100%",border:`1px solid ${C.areia}`,borderRadius:6}}/>:<div style={{padding:20,textAlign:"center",color:C.oliva}}>Gerando imagem...</div>}
+    <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"flex-end",flexWrap:"wrap"}}><Btn v="ghost" onClick={onClose}>Fechar</Btn><Btn v="ghost" onClick={baixar}>⬇️ Baixar</Btn><Btn onClick={compartilhar}>📲 Enviar / compartilhar</Btn></div>
+  </Modal>);
+};
+const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
+  const [fCli,setFCli]=useState("");
+  const [fTipo,setFTipo]=useState("Todos");
+  const [fSit,setFSit]=useState("Em aberto");
+  const [copia,setCopia]=useState(null);
+  const [imgCli,setImgCli]=useState(null);
+  // todos os nomes de clientes que aparecem em cadastro, pedidos, consultoria e obras
+  const nomes=(()=>{const m=new Map();
+    [...clients.map(c=>c.name),...orders.map(o=>o.client),...(DADOS_CLI.consultoria||[]).map(c=>c.clienteNome),...(DADOS_CLI.obras||[]).map(o=>o.clienteNome)].filter(Boolean).forEach(n=>{const k=normNome(n);if(k&&!m.has(k))m.set(k,n);});
+    return [...m.values()].sort((a,b)=>a.localeCompare(b,"pt-BR"));})();
+  const linhas=[];
+  nomes.forEach(n=>{
+    const cli=clients.find(c=>normNome(c.name)===normNome(n))||{name:n};
+    histClienteItens(cli,orders,finance).forEach(it=>{
+      const pago=it.parcelas.reduce((s,p)=>s+p.pago,0);
+      const total=it.total>0?it.total:it.parcelas.reduce((s,p)=>s+p.valor,0);
+      const saldo=Math.max(0,total-pago);
+      const abertas=it.parcelas.filter(p=>p.valor-p.pago>0.009&&p.venc).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)));
+      linhas.push({cli,nome:cli.name,it,total,pago,saldo,venc:abertas.length?abertas[0].venc:"",semLanc:it.parcelas.length===0});
+    });
+  });
+  const filtradas=linhas.filter(l=>(!fCli||normNome(l.nome)===normNome(fCli))&&(fTipo==="Todos"||l.it.area===fTipo)&&(fSit==="Todos"||l.saldo>0.009))
+    .sort((a,b)=>{const aa=a.saldo>0.009,bb=b.saldo>0.009;if(aa!==bb)return aa?-1:1;const va=a.venc||"9999",vb=b.venc||"9999";return va.localeCompare(vb)||a.nome.localeCompare(b.nome,"pt-BR");});
+  const tot=filtradas.reduce((t,l)=>({v:t.v+l.total,p:t.p+l.pago,s:t.s+l.saldo}),{v:0,p:0,s:0});
+  const hojeS=hjLocal();
+  const imprimir=()=>{
+    const e=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Resumo de pedidos</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;color:#2C1810;font-size:12px}h1{font:italic 22px Georgia,serif;margin:0 0 2px;color:#6B4530}.sub{color:#777;margin-bottom:10px}table{width:100%;border-collapse:collapse}th{background:#6B4530;color:#fff;text-align:left;padding:6px 8px;font-size:11px}td{padding:6px 8px;border-bottom:1px solid #E5D9C8}.r{text-align:right}tr:nth-child(even) td{background:#F7F1E6}.neg{color:#c0392b;font-weight:bold}.pos{color:#2E6B5E}tfoot td{font-weight:bold;border-top:2px solid #6B4530;background:#fff!important}</style></head><body><h1>Resumo de pedidos</h1><div class="sub">${e(fCli||"Todos os clientes")} · ${e(fTipo)} · ${e(fSit)} · emitido em ${new Date().toLocaleDateString("pt-BR")}</div><table><thead><tr><th>Cliente</th><th>N° pedido</th><th class="r">Valor venda</th><th class="r">Valor pago</th><th class="r">Saldo aberto</th><th>Vencimento</th></tr></thead><tbody>${filtradas.map(l=>`<tr><td>${e(l.nome)}</td><td>${e(l.it.num)} <small>(${e(l.it.area)})</small></td><td class="r">${fmtBRL(l.total)}</td><td class="r pos">${fmtBRL(l.pago)}</td><td class="r ${l.saldo>0.009?"neg":"pos"}">${l.saldo>0.009?fmtBRL(l.saldo):"Quitado"}</td><td>${l.venc?fmtDate(l.venc):"—"}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">TOTAL (${filtradas.length} pedido(s))</td><td class="r">${fmtBRL(tot.v)}</td><td class="r">${fmtBRL(tot.p)}</td><td class="r">${fmtBRL(tot.s)}</td><td></td></tr></tfoot></table></body></html>`;
+    evAbrirImprimir(html);
+  };
+  return(
+  <div className="fade" style={{padding:20,maxWidth:1100}}>
+    <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>🧾 Resumo de pedidos</div>
+    <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Vendas, quanto já foi pago e o saldo em aberto, do que vence primeiro para o que vence depois.</div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:10,marginBottom:12}}>
+      <Sel label="Cliente" value={fCli} onChange={setFCli} options={[{v:"",l:"Todos os clientes"},...nomes.map(n=>({v:n,l:n}))]}/>
+      <Sel label="Tipo de venda" value={fTipo} onChange={setFTipo} options={["Todos","Artesanato","Obras","Consultoria"]}/>
+      <Sel label="Situação" value={fSit} onChange={setFSit} options={["Em aberto","Todos"]}/>
+    </div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
+      <Btn sm v="ghost" onClick={imprimir}>🖨 Imprimir relatório</Btn>
+      {fCli&&<Btn sm v="ghost" onClick={()=>setImgCli(clients.find(c=>normNome(c.name)===normNome(fCli))||{name:fCli})}>🖼️ Resumo do cliente em imagem</Btn>}
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:12}}>
+      {[["Valor das vendas",tot.v,C.cafe],["Valor pago",tot.p,C.verde],["Saldo em aberto",tot.s,tot.s>0.009?C.vermelho:C.verde]].map(([t,v,c])=>(<div key={t} style={{background:C.linho,borderRadius:8,padding:"10px 14px",borderLeft:`4px solid ${c}`}}><div style={{fontSize:10,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>{t}</div><div style={{fontSize:18,fontWeight:700,color:c}}>{fmtBRL(v)}</div></div>))}
+    </div>
+    <div style={{overflowX:"auto",background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8}}>
+      <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:760}}>
+        <thead><tr style={{background:C.cafe,color:"#fff",textAlign:"left"}}>
+          {["Cliente","N° pedido","Valor venda","Valor pago","Saldo aberto","Vencimento",""].map((t,i)=><th key={i} style={{padding:"9px 10px",fontSize:11,textAlign:[2,3,4].includes(i)?"right":"left"}}>{t}</th>)}
+        </tr></thead>
+        <tbody>
+          {filtradas.length===0&&<tr><td colSpan={7} style={{padding:22,textAlign:"center",color:C.oliva,fontStyle:"italic"}}>Nenhum pedido encontrado com esses filtros.</td></tr>}
+          {filtradas.map((l,i)=>{const atras=l.venc&&l.venc<hojeS&&l.saldo>0.009;return(
+            <tr key={l.it.key} style={{borderBottom:`1px solid ${C.linho}`,background:i%2?"#FDFBF7":"#fff"}}>
+              <td style={{padding:"9px 10px",fontWeight:600,color:C.cafe}}>{l.nome}</td>
+              <td style={{padding:"9px 10px"}}><b>{l.it.num}</b> <span style={{fontSize:9,color:C.dourado,fontWeight:700}}>{l.it.area.toUpperCase()}</span><div style={{fontSize:11,color:C.oliva}}>{l.it.nome}</div></td>
+              <td style={{padding:"9px 10px",textAlign:"right"}}>{fmtBRL(l.total)}</td>
+              <td style={{padding:"9px 10px",textAlign:"right",color:C.verde,fontWeight:600}}>{fmtBRL(l.pago)}</td>
+              <td style={{padding:"9px 10px",textAlign:"right",fontWeight:700,color:l.saldo>0.009?C.vermelho:C.verde}}>{l.saldo>0.009?fmtBRL(l.saldo):"Quitado"}</td>
+              <td style={{padding:"9px 10px",color:atras?C.vermelho:C.cafe,fontWeight:atras?700:400}}>{l.venc?fmtDate(l.venc):(l.semLanc&&l.saldo>0.009?<span style={{fontSize:11,color:C.oliva}}>sem parcelas lançadas</span>:"—")}{atras&&<div style={{fontSize:10}}>vencido</div>}</td>
+              <td style={{padding:"9px 10px"}}><Btn sm v="ghost" onClick={()=>setCopia({cli:l.cli,item:l.it})}>🖼️ Enviar cópia</Btn></td>
+            </tr>);})}
+        </tbody>
+      </table>
+    </div>
+    {copia&&<PedidoCopiaImagem cliente={copia.cli} item={copia.item} onClose={()=>setCopia(null)}/>}
+    {imgCli&&<HistoricoImagem cliente={imgCli} orders={orders} finance={finance} onClose={()=>setImgCli(null)}/>}
+  </div>);
+};
+
 const ResumoCliente = ({cliente,orders=[],finance=[],onClose}) => {
   const [verImg,setVerImg]=useState(false);
   const meusPedidos=orders.filter(o=>norm(o.client)===norm(cliente.name)&&o.status!=="Cancelado").sort((a,b)=>(b.dataCompra||"").localeCompare(a.dataCompra||""));
@@ -5685,11 +5850,9 @@ const ResumoCliente = ({cliente,orders=[],finance=[],onClose}) => {
       {totalAberto<=0&&<div style={{fontSize:11,color:"#2E6B2E",marginBottom:6}}>✓ Nenhum valor em aberto — não há o que cobrar.</div>}
       <Inp label="Mensagem (pode editar antes de enviar)" value={txt} onChange={setTxt} rows={9}/>
       <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"flex-end",flexWrap:"wrap"}}>
-        <Btn v="ghost" onClick={()=>setVerImg(true)}>🖼️ Histórico em imagem</Btn>
         <Btn v="ghost" onClick={()=>{navigator.clipboard?.writeText(txt);showSavedGlobal("Mensagem copiada!");}}>📋 Copiar</Btn>
         <Btn onClick={enviar}>📲 Enviar por WhatsApp</Btn>
       </div>
-      {verImg&&<HistoricoImagem cliente={cliente} orders={orders} finance={finance} onClose={()=>setVerImg(false)}/>}
     </Modal>
   );
 };
@@ -12621,6 +12784,19 @@ const DiarioProjetos = ({registros=[],setRegistros,clients=[],implantacoes=[],pr
   const sel=diarios.find(d=>d.id===selId)||null;
   const FD=(k,v)=>setFormD(f=>({...f,[k]:v}));
   const FR=(k,v)=>setFormR(f=>({...f,[k]:v}));
+  const opcoesVinculo=(()=>{
+    const fila=projetosFila(projetosContinua,implantacoes);
+    const rots=pedidoRotulos(DADOS_CLI.consultoria,projetosContinua,implantacoes);
+    const projs=fila.map(f=>{const orig=f.tipo==="CONTÍNUA"?projetosContinua.find(x=>x.id===f.id):implantacoes.find(x=>x.id===f.id);const nomeProj=f.tipo==="CONTÍNUA"?(orig&&orig.nome)||"":(orig&&orig.sistema)||"";const emp=f.nome||f.cli;return{v:"p:"+f.id,tipo:f.tipo==="CONTÍNUA"?"continua":"implantacao",id:f.id,empresa:emp,projeto:`Projeto ${pad2(f.num)} — ${f.tipo}${nomeProj?` — ${nomeProj}`:""}`,l:`Projeto ${pad2(f.num)} · ${f.tipo} · ${emp}${nomeProj?` — ${nomeProj}`:""}`};});
+    const peds=(DADOS_CLI.consultoria||[]).filter(c=>c&&!c.orcamento&&rots[c.id]).sort((a,b)=>String(rots[a.id].num).localeCompare(String(rots[b.id].num))).map(c=>({v:"c:"+c.id,tipo:"pedido",id:c.id,empresa:c.empresaTerceira||c.clienteNome,projeto:rots[c.id].texto,l:`Pedido · ${rots[c.id].texto}`}));
+    return[...projs,...peds];
+  })();
+  const escolherVinculo=(v)=>{
+    const o=opcoesVinculo.find(x=>x.v===v);
+    if(!o){setFormD(f=>({...f,vinculo:null}));return;}
+    setFormD(f=>({...f,vinculo:{tipo:o.tipo,id:o.id},empresa:o.empresa||f.empresa,projeto:o.projeto}));
+  };
+  const vinculoValor=(f)=>{const v=f&&f.vinculo;if(!v)return"";return (v.tipo==="pedido"?"c:":"p:")+v.id;};
   const empresasDisp=[...new Set([...clients.map(c=>c.name),...implantacoes.map(i=>i.empresa||i.clienteNome),...projetosContinua.map(x=>x.empresa||x.clienteNome)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const upd=(id,fn)=>setRegistros(prev=>(prev||[]).map(d=>d.id===id?fn(d):d));
 
@@ -12662,8 +12838,8 @@ const DiarioProjetos = ({registros=[],setRegistros,clients=[],implantacoes=[],pr
   const novoDiario=()=>setFormD({empresa:"",projeto:"",dataInicio:today,status:"Em andamento"});
   const salvarDiario=()=>{
     if(!String(formD.empresa||"").trim()){alert("Informe o nome da empresa.");return;}
-    if(formD.id){upd(formD.id,d=>({...d,empresa:formD.empresa.trim(),projeto:formD.projeto||"",dataInicio:formD.dataInicio||d.dataInicio}));setFormD(null);}
-    else{const id=uid();setRegistros(prev=>[...(prev||[]),{id,empresa:formD.empresa.trim(),projeto:formD.projeto||"",dataInicio:formD.dataInicio||today,dataFim:"",status:"Em andamento",balanco:"",registros:[]}]);setFormD(null);setSelId(id);}
+    if(formD.id){upd(formD.id,d=>({...d,empresa:formD.empresa.trim(),projeto:formD.projeto||"",vinculo:formD.vinculo||null,dataInicio:formD.dataInicio||d.dataInicio}));setFormD(null);}
+    else{const id=uid();setRegistros(prev=>[...(prev||[]),{id,empresa:formD.empresa.trim(),projeto:formD.projeto||"",vinculo:formD.vinculo||null,dataInicio:formD.dataInicio||today,dataFim:"",status:"Em andamento",balanco:"",registros:[]}]);setFormD(null);setSelId(id);}
     showSavedGlobal("Diário salvo!");
   };
   const excluirDiario=(d)=>{if(window.confirm(`Excluir o diário de "${d.empresa}" com todos os ${d.registros.length} registro(s)? Não dá para desfazer.`)){setRegistros(prev=>(prev||[]).filter(x=>x.id!==d.id));setSelId(null);}};
@@ -12747,7 +12923,8 @@ const DiarioProjetos = ({registros=[],setRegistros,clients=[],implantacoes=[],pr
         </Modal>}
         {formD&&<Modal title="✎ Editar diário" onClose={()=>setFormD(null)}>
           <div style={{display:"flex",flexDirection:"column",gap:12}}>
-            <Inp label="Empresa" value={formD.empresa} onChange={v=>FD("empresa",v)}/>
+            <Sel label="Escolher o projeto ou pedido" value={vinculoValor(formD)} onChange={escolherVinculo} options={[{v:"",l:"— Escolher na lista (ou digitar abaixo) —"},...opcoesVinculo.map(o=>({v:o.v,l:o.l}))]}/>
+          <Inp label="Empresa" value={formD.empresa} onChange={v=>FD("empresa",v)}/>
             <Inp label="Projeto (opcional)" value={formD.projeto} onChange={v=>FD("projeto",v)}/>
             <Inp label="Data de início" type="date" value={formD.dataInicio} onChange={v=>FD("dataInicio",v)}/>
           </div>
@@ -12779,6 +12956,7 @@ const DiarioProjetos = ({registros=[],setRegistros,clients=[],implantacoes=[],pr
         </div>);})}
       {formD&&!formD.id&&<Modal title="🧠 Novo diário" onClose={()=>setFormD(null)}>
         <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          <Sel label="Escolher o projeto ou pedido" value={vinculoValor(formD)} onChange={escolherVinculo} options={[{v:"",l:"— Escolher na lista (ou digitar abaixo) —"},...opcoesVinculo.map(o=>({v:o.v,l:o.l}))]}/>
           <div><Inp label="Empresa" value={formD.empresa} list="diario-emp-lista" onChange={v=>FD("empresa",v)} placeholder="Escolha ou escreva (ex: Ecotec)"/><datalist id="diario-emp-lista">{empresasDisp.map(e=><option key={e} value={e}/>)}</datalist></div>
           <Inp label="Projeto (opcional)" value={formD.projeto} onChange={v=>FD("projeto",v)} placeholder="Ex: Implantação do sistema"/>
           <Inp label="Data de início do projeto" type="date" value={formD.dataInicio} onChange={v=>FD("dataInicio",v)}/>
@@ -15872,6 +16050,7 @@ function App() {
           {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
           {view==="production"  &&<Production orders={orders} products={products}/>}
           {view==="stock"       &&<Stock stockSup={stockSup} setStockSup={setStockSup} products={products} setProducts={setProducts} modelos={modelos}/>}
+          {view==="fin_resumo"  &&<ResumoPedidos clients={clients} orders={orders} finance={finance}/>}
           {view==="fin_receber" &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
           {view==="fin_pagar"   &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
           {view==="fin_cartoes" &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="contas" initialSubContas="cartao" esconderAbas/>}
