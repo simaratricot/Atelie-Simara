@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v142 · 2026-12-01 quadro-mensal-parcelas";
+const APP_BUILD = "v144 · 2026-12-02 portal-next01";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1230,6 +1230,7 @@ const NAV = [
   {k:"fin_receber",i:"💰",l:"Contas a Receber"},
   {k:"fin_resumo",i:"🧾",l:"Resumo de pedidos"},
   {k:"fin_pagar",i:"📄",l:"Contas a Pagar"},
+  {k:"fin_pagar_resumo",i:"📊",l:"Resumo a pagar"},
   {k:"fin_cartoes",i:"💳",l:"Cartões"},
   {k:"fin_fluxo",i:"◉",l:"Fluxo de Caixa"},
   {k:"metas",i:"🎯",l:"Metas"},
@@ -1247,6 +1248,7 @@ const NAV = [
   {k:"jornada",i:"⏳",l:"Jornada de Trabalho"},
   {k:"diario",i:"✍🏻",l:"Diário da Simara"},
   {k:"cad_diario",i:"🧠",l:"Diário de Projetos"},
+  {k:"portal_next",i:"🔗",l:"Portal Next01"},
   {k:"rel_cons",i:"📊",l:"Relatório de vendas"},
   {k:"rel_art",i:"📊",l:"Relatório de vendas"},
   {k:"rel_obras",i:"📊",l:"Relatório de vendas"},
@@ -1267,9 +1269,9 @@ const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
   {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
-  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.rel_cons]},
+  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
-  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_resumo,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
+  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_resumo,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_pagar_resumo,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
   {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
   {label:"Minha Rotina",items:[NAV_BY_KEY.hoje,NAV_BY_KEY.agenda,NAV_BY_KEY.jornada,NAV_BY_KEY.metas,NAV_BY_KEY.diario,NAV_BY_KEY.projects]},
   {label:"Configurações",items:[NAV_BY_KEY.cfg_empresas,NAV_BY_KEY.cfg_backup]},
@@ -3893,6 +3895,218 @@ const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
 };
 
 // ═══ PARCELAS POR FORNECEDOR (Contas a Pagar): o que já foi pago e o que falta ═══
+// ═══ PORTAL NEXT01 (página do gestor do sistema: pendências das implantações) ═══
+const PORTAL_TOKEN=(()=>{try{return new URLSearchParams(location.search).get("portal")||"";}catch(e){return "";}})();
+const pnDoc=(token)=>db.collection("atelie").doc("portal_"+token);
+const pnHash=async(s)=>{
+  const t="atelie|"+String(s||"");
+  try{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
+  catch(e){let x=5381;for(let i=0;i<t.length;i++)x=((x<<5)+x+t.charCodeAt(i))|0;return "f"+(x>>>0).toString(16);}
+};
+const pnEhNext=(p)=>p&&String(p.sistema||"").toLowerCase().replace(/\s+/g,"").includes("next");
+const pnH=(n)=>{const v=Number(n)||0;return (Math.round(v*10)/10).toString().replace(".",",")+"h";};
+const pnMontar=(imps)=>({
+  atualizadoEm:new Date().toISOString(),
+  empresas:(imps||[]).filter(p=>pnEhNext(p)&&p.status!=="Cancelada").map(p=>{
+    const hs=isSessoesResumo(p),tr=isTreinoResumo(p),trl=isTrilhaGeral(p),cr=isCronogramaResumo(p);
+    const chk=isChecklistResultado(p);
+    return {id:p.id,empresa:p.empresa||p.clienteNome||"",status:p.status||"",
+      evolucao:{preparacao:chk==="🟢 Pronto para treinar"?100:chk==="🟡 Parcial"?50:0,treinamento:tr.pct,trilha:trl.pct,cronograma:cr.pct},
+      horas:{previstas:hs.previstas,realizadas:hs.realizadas,saldo:hs.saldo},
+      pendencias:(p.pendencias||[]).map(x=>({id:x.id,item:x.item||"",responsavel:x.responsavel||"",origem:x.origem||"",prazo:x.prazo||"",status:x.status||"Pendente",
+        atividade:((p.cronograma||[]).find(z=>z.id===x.atividadeId)||{}).atividade||"",retornos:x.retornos||[]}))};
+  })
+});
+// traz para o app o que o gestor registrou (sem duplicar: cada retorno tem id)
+const pnAplicar=(imps,retornos)=>{
+  let mudou=false;
+  const out=(imps||[]).map(p=>{
+    const meus=(retornos||[]).filter(r=>r&&r.impId===p.id).slice().sort((a,b)=>String(a.em).localeCompare(String(b.em)));
+    if(!meus.length)return p;
+    let n=p;
+    meus.forEach(r=>{
+      const x=(n.pendencias||[]).find(z=>z.id===r.pendId);
+      if(!x||(x.retornos||[]).some(z=>z.id===r.id))return;
+      mudou=true;
+      n={...n,pendencias:n.pendencias.map(z=>z.id===r.pendId?{...z,status:r.status,retornos:[...(z.retornos||[]),{id:r.id,em:r.em,por:r.por,status:r.status,feedback:r.feedback}]}:z)};
+      n=isEv(n,"pendencia",`Retorno de ${r.por||"gestor"} — ${x.item}: ${r.status}. ${r.feedback}`);
+    });
+    return n;
+  });
+  return mudou?out:imps;
+};
+const usePortalNext=(cfg,imps,setImps)=>{
+  const [retornos,setRetornos]=useState([]);
+  const [info,setInfo]=useState({pub:"",erro:""});
+  const token=cfg&&cfg.token,ativo=!!(cfg&&cfg.ativo&&cfg.token);
+  useEffect(()=>{
+    if(!ativo||!imps||!imps.length)return;
+    const t=setTimeout(()=>{
+      const snap=JSON.parse(JSON.stringify({...pnMontar(imps),senhaHash:cfg.senhaHash||"",ativo:true}));
+      pnDoc(token).set(snap,{merge:true}).then(()=>setInfo(i=>({...i,pub:snap.atualizadoEm,erro:""}))).catch(e=>setInfo(i=>({...i,erro:String((e&&e.message)||e)})));
+    },1500);
+    return()=>clearTimeout(t);
+  },[ativo,token,cfg&&cfg.senhaHash,imps]);
+  useEffect(()=>{
+    if(!ativo)return;
+    const un=pnDoc(token).onSnapshot(d=>{setRetornos(((d.data()||{}).retornos)||[]);},e=>setInfo(i=>({...i,erro:String((e&&e.message)||e)})));
+    return()=>un();
+  },[ativo,token]);
+  useEffect(()=>{
+    if(!retornos.length||!imps||!imps.length)return;
+    const n=pnAplicar(imps,retornos);
+    if(n!==imps)setImps(n);
+  },[imps,retornos]);
+  return {retornos,info};
+};
+const PortalNextAdmin=({cfg,setCfg,info,retornos,implantacoes=[]})=>{
+  const [senha,setSenha]=useState("");
+  const empresas=pnMontar(implantacoes).empresas;
+  const link=cfg.token?`${location.origin}${location.pathname}?portal=${cfg.token}`:"";
+  const criar=()=>{const a=new Uint8Array(16);try{crypto.getRandomValues(a);}catch(e){for(let i=0;i<16;i++)a[i]=Math.floor(Math.random()*256);}
+    const tk=[...a].map(x=>x.toString(16).padStart(2,"0")).join("");
+    setCfg({...cfg,token:tk,ativo:true});};
+  const novoLink=()=>{if(window.confirm("Gerar um novo link? O link antigo deixa de funcionar e o Deivid precisa receber o novo."))criar();};
+  const salvarSenha=async()=>{if(String(senha).length<4){alert("Use uma senha com pelo menos 4 caracteres.");return;}const hs=await pnHash(senha);setCfg({...cfg,senhaHash:hs});setSenha("");showSavedGlobal("Senha salva.");};
+  const copiar=()=>{try{navigator.clipboard.writeText(link);showSavedGlobal("Link copiado!");}catch(e){window.prompt("Copie o link:",link);}};
+  const nomeEmp=(id)=>(empresas.find(e=>e.id===id)||{}).empresa||"";
+  const nomePend=(r)=>{const e=empresas.find(x=>x.id===r.impId);const p=e&&e.pendencias.find(z=>z.id===r.pendId);return p?p.item:"";};
+  const lista=(retornos||[]).slice().sort((a,b)=>String(b.em).localeCompare(String(a.em)));
+  return(<div className="fade" style={{padding:20,maxWidth:900}}>
+    <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>🔗 Portal do Next01</div>
+    <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Uma página só para o Deivid. Ele vê as empresas em implantação do Next01 (evolução, horas e pendências), muda o status e escreve o que fez. Não vê valores, financeiro nem outros clientes.</div>
+    <Card style={{marginBottom:14}}>
+      <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:10}}>
+        <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13,color:C.cafe,fontWeight:600}}><input type="checkbox" checked={!!cfg.ativo} disabled={!cfg.token} onChange={e=>setCfg({...cfg,ativo:e.target.checked})}/>Portal ativo</label>
+        {!cfg.token&&<Btn onClick={criar}>Criar o link do Deivid</Btn>}
+        {cfg.token&&<Btn sm v="ghost" onClick={novoLink}>Gerar novo link</Btn>}
+      </div>
+      {cfg.token&&<>
+        <div style={{fontSize:11,color:C.oliva,marginBottom:4}}>Link para enviar ao Deivid:</div>
+        <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",marginBottom:12}}>
+          <input readOnly value={link} onFocus={e=>e.target.select()} style={{flex:1,minWidth:220,padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:12,background:C.linho}}/>
+          <Btn sm onClick={copiar}>📋 Copiar</Btn><Btn sm v="ghost" onClick={()=>window.open(link,"_blank")}>👁 Abrir</Btn>
+        </div>
+        <div style={{fontSize:11,color:C.oliva,marginBottom:4}}>Senha de acesso {cfg.senhaHash?<b style={{color:C.verde}}>(já definida)</b>:<b style={{color:C.vermelho}}>(ainda não definida)</b>}</div>
+        <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+          <input type="text" value={senha} onChange={e=>setSenha(e.target.value)} placeholder={cfg.senhaHash?"Digite para trocar a senha":"Escolha uma senha"} style={{minWidth:220,padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
+          <Btn sm onClick={salvarSenha}>Salvar senha</Btn>
+        </div>
+        <div style={{fontSize:11,color:C.oliva,marginTop:10}}>{empresas.length} empresa(s) do Next01 publicadas{info.pub?` · atualizado em ${new Date(info.pub).toLocaleString("pt-BR")}`:""}. A página dele se atualiza sozinha quando você mexe nas implantações.</div>
+        {info.erro&&<div style={{marginTop:8,padding:"8px 10px",background:"#FDECEA",color:C.vermelho,borderRadius:6,fontSize:12}}>Não consegui publicar: {info.erro}. Se for "permissão", as regras do Firebase precisam permitir o documento do portal. Me avise que eu explico.</div>}
+      </>}
+    </Card>
+    <Card>
+      <div style={{fontSize:14,fontWeight:700,color:C.cafe,marginBottom:8}}>💬 Retornos do Deivid</div>
+      {lista.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nada registrado ainda.</div>}
+      {lista.map(r=>(<div key={r.id} style={{borderTop:`1px solid ${C.linho}`,padding:"9px 0"}}>
+        <div style={{fontSize:11,color:C.oliva}}>{new Date(r.em).toLocaleString("pt-BR")} · <b>{nomeEmp(r.impId)||"Empresa"}</b> · {r.por}</div>
+        <div style={{fontSize:13,color:C.cafe,fontWeight:600,margin:"2px 0"}}>{nomePend(r)||"Pendência"} <IsChip t={r.status} sm/></div>
+        <div style={{fontSize:13,color:"#2C1810",whiteSpace:"pre-wrap"}}>{r.feedback}</div>
+      </div>))}
+    </Card>
+  </div>);
+};
+const Tela=({children})=>(<div style={{minHeight:"100vh",background:C.linho,padding:"18px 14px"}}><div style={{maxWidth:980,margin:"0 auto"}}>{children}</div></div>);
+const PortalNext=({token})=>{
+  const [dados,setDados]=useState(null);
+  const [erro,setErro]=useState("");
+  const [ok,setOk]=useState(false);
+  const [senha,setSenha]=useState("");
+  const [fEmp,setFEmp]=useState("");const [fResp,setFResp]=useState("");const [fTipo,setFTipo]=useState("");const [fSt,setFSt]=useState("Abertas");
+  const [ed,setEd]=useState(null);
+  const [aberto,setAberto]=useState({});
+  const [salvando,setSalvando]=useState(false);
+  useEffect(()=>{document.title="Next01 — Acompanhamento das implantações";},[]);
+  useEffect(()=>{
+    const un=pnDoc(token).onSnapshot(d=>{setDados(d.exists?d.data():false);},e=>setErro(String((e&&e.message)||e)));
+    return()=>un();
+  },[token]);
+  useEffect(()=>{if(dados&&dados.senhaHash){try{if(sessionStorage.getItem("pn_ok_"+token)===dados.senhaHash)setOk(true);}catch(e){}}else if(dados)setOk(true);},[dados&&dados.senhaHash,!!dados]);
+  const entrar=async()=>{const h=await pnHash(senha);if(h===dados.senhaHash){try{sessionStorage.setItem("pn_ok_"+token,h);}catch(e){}setOk(true);}else alert("Senha incorreta.");};
+  if(erro)return <Tela><Card><b style={{color:C.vermelho}}>Não foi possível abrir a página.</b><div style={{fontSize:12,color:C.oliva,marginTop:6}}>{erro}</div></Card></Tela>;
+  if(dados===null)return <Tela><div style={{padding:30,textAlign:"center",color:C.oliva}}>Carregando...</div></Tela>;
+  if(dados===false||dados.ativo===false)return <Tela><Card><b style={{color:C.cafe}}>Link inválido ou desativado.</b><div style={{fontSize:12,color:C.oliva,marginTop:6}}>Peça um novo link para a Simara.</div></Card></Tela>;
+  if(!ok)return <Tela><Card style={{maxWidth:380,margin:"60px auto 0"}}>
+    <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:22,fontStyle:"italic",color:C.cafe,marginBottom:4}}>Next01 · Implantações</div>
+    <div style={{fontSize:12,color:C.oliva,marginBottom:12}}>Digite a senha para entrar.</div>
+    <input type="password" value={senha} onChange={e=>setSenha(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")entrar();}} style={{width:"100%",padding:"9px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:14,marginBottom:10}}/>
+    <Btn full onClick={entrar}>Entrar</Btn></Card></Tela>;
+  const rets=dados.retornos||[];
+  const efetivas=(dados.empresas||[]).map(e=>({...e,pendencias:(e.pendencias||[]).map(x=>{
+    const todos=[...(x.retornos||[]),...rets.filter(r=>r.pendId===x.id&&r.impId===e.id)];
+    const uniq=[];const vistos=new Set();todos.forEach(r=>{if(!vistos.has(r.id)){vistos.add(r.id);uniq.push(r);}});
+    uniq.sort((a,b)=>String(a.em).localeCompare(String(b.em)));
+    const ult=uniq[uniq.length-1];
+    return {...x,status:ult?ult.status:x.status,hist:uniq};
+  })}));
+  const resps=[...new Set(efetivas.flatMap(e=>e.pendencias.map(x=>x.responsavel)).filter(Boolean))];
+  const tipos=[...new Set(efetivas.flatMap(e=>e.pendencias.map(x=>x.origem)).filter(Boolean))];
+  const passa=(x)=>(!fResp||x.responsavel===fResp)&&(!fTipo||x.origem===fTipo)&&(fSt==="Todas"||(fSt==="Abertas"?x.status!=="Concluída":x.status===fSt));
+  const vis=efetivas.filter(e=>!fEmp||e.id===fEmp);
+  const abertasTot=efetivas.reduce((s,e)=>s+e.pendencias.filter(x=>x.status!=="Concluída").length,0);
+  const salvar=async()=>{
+    const fb=String(ed.feedback||"").trim();
+    if(fb.length<15){alert("Antes de salvar, conte o que foi feito e como foi feito (pelo menos uma frase).");return;}
+    setSalvando(true);
+    try{
+      await pnDoc(token).update({retornos:firebase.firestore.FieldValue.arrayUnion({id:uid(),impId:ed.impId,pendId:ed.pendId,status:ed.status,feedback:fb,em:new Date().toISOString(),por:"Deivid (Next01)"})});
+      setEd(null);
+    }catch(e){alert("Não consegui salvar agora. Tente de novo. ("+((e&&e.message)||e)+")");}
+    setSalvando(false);
+  };
+  const Barra=({l,v})=>(<div style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}><span style={{width:110,fontSize:11,color:C.oliva,flexShrink:0}}>{l}</span><div style={{flex:1,background:C.areia,borderRadius:5,height:12,overflow:"hidden"}}><div style={{width:`${Math.max(0,Math.min(100,v||0))}%`,height:"100%",background:C.verde}}/></div><span style={{width:36,fontSize:11,fontWeight:700,color:C.cafe,textAlign:"right"}}>{v||0}%</span></div>);
+  return(<Tela>
+    <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:26,fontStyle:"italic",color:C.cafe}}>Next01 · Acompanhamento das implantações</div>
+    <div style={{fontSize:12,color:C.oliva,margin:"2px 0 12px"}}>{efetivas.length} empresa(s) · {abertasTot} pendência(s) em aberto{dados.atualizadoEm?` · atualizado em ${new Date(dados.atualizadoEm).toLocaleString("pt-BR")}`:""}</div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8,marginBottom:14}}>
+      <Sel label="Empresa" value={fEmp} onChange={setFEmp} options={[{v:"",l:"Todas"},...efetivas.map(e=>({v:e.id,l:e.empresa}))]}/>
+      <Sel label="Responsável" value={fResp} onChange={setFResp} options={[{v:"",l:"Todos"},...resps.map(r=>({v:r,l:r}))]}/>
+      <Sel label="Tipo" value={fTipo} onChange={setFTipo} options={[{v:"",l:"Todos"},...tipos.map(r=>({v:r,l:r}))]}/>
+      <Sel label="Situação" value={fSt} onChange={setFSt} options={["Abertas","Todas",...IS_STATUS_ITEM]}/>
+    </div>
+    {vis.length===0&&<Card><div style={{color:C.oliva,fontStyle:"italic"}}>Nenhuma empresa para mostrar.</div></Card>}
+    {vis.map(e=>{const ps=e.pendencias.filter(passa);return(
+      <Card key={e.id} style={{marginBottom:14}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:10}}>
+          <div style={{fontSize:17,fontWeight:700,color:C.cafe}}>🏢 {e.empresa}</div><IsChip t={e.status}/>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:16,marginBottom:12}}>
+          <div><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Evolução do treinamento</div>
+            <Barra l="Preparação" v={e.evolucao.preparacao}/><Barra l="Plano de treino" v={e.evolucao.treinamento}/><Barra l="Trilha do sistema" v={e.evolucao.trilha}/><Barra l="Linha do tempo" v={e.evolucao.cronograma}/></div>
+          <div><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Tempo de execução</div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[["Previstas",e.horas.previstas>0?pnH(e.horas.previstas):"—"],["Realizadas",pnH(e.horas.realizadas)],["Saldo",e.horas.previstas>0?pnH(e.horas.saldo):"—"]].map(([l,v])=>(<div key={l} style={{background:C.linho,borderRadius:8,padding:"8px 12px",minWidth:80}}><div style={{fontSize:9,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:C.cafe}}>{v}</div></div>))}</div></div>
+        </div>
+        <div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Pendências ({ps.length})</div>
+        {ps.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhuma pendência com esses filtros. 👏</div>}
+        {ps.map(x=>{const atras=x.status!=="Concluída"&&x.prazo&&x.prazo<today;const ult=x.hist[x.hist.length-1];const ab=aberto[x.id];return(
+          <div key={x.id} style={{borderTop:`1px solid ${C.linho}`,padding:"10px 0"}}>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"flex-start"}}>
+              <div style={{flex:1,minWidth:200}}>
+                <div style={{fontSize:14,fontWeight:600,color:C.cafe,textDecoration:x.status==="Concluída"?"line-through":"none"}}>{x.item}</div>
+                <div style={{fontSize:12,color:C.oliva,marginTop:2}}>{x.responsavel?`👤 ${x.responsavel}`:""}{x.origem?` · ${x.origem}`:""} · <span style={{color:atras?C.vermelho:C.oliva,fontWeight:atras?700:400}}>{x.prazo?`📅 ${fmtDate(x.prazo)}${atras?" (atrasada)":""}`:"sem prazo"}</span>{x.atividade?` · 🔗 ${x.atividade}`:""}</div>
+              </div>
+              <div style={{display:"flex",gap:6,alignItems:"center"}}><IsChip t={x.status} sm/><Btn sm onClick={()=>setEd({impId:e.id,pendId:x.id,item:x.item,status:x.status,feedback:""})}>Atualizar</Btn></div>
+            </div>
+            {ult&&<div style={{marginTop:6,background:C.linho,borderRadius:6,padding:"7px 10px",fontSize:12,color:"#2C1810"}}>
+              <div style={{fontSize:10,color:C.oliva}}>💬 {ult.por} · {new Date(ult.em).toLocaleDateString("pt-BR")} · {ult.status}</div>
+              <div style={{whiteSpace:"pre-wrap"}}>{ult.feedback}</div>
+              {x.hist.length>1&&<div onClick={()=>setAberto(a=>({...a,[x.id]:!a[x.id]}))} style={{fontSize:11,color:C.verde,cursor:"pointer",marginTop:4}}>{ab?"▾ ocultar histórico":`▸ ver histórico (${x.hist.length})`}</div>}
+              {ab&&x.hist.slice(0,-1).reverse().map(r=>(<div key={r.id} style={{borderTop:`1px dashed ${C.areia}`,marginTop:6,paddingTop:5}}><div style={{fontSize:10,color:C.oliva}}>{r.por} · {new Date(r.em).toLocaleDateString("pt-BR")} · {r.status}</div><div style={{whiteSpace:"pre-wrap"}}>{r.feedback}</div></div>))}
+            </div>}
+          </div>);})}
+      </Card>);})}
+    {ed&&<Modal title="Atualizar pendência" onClose={()=>setEd(null)}>
+      <div style={{fontSize:13,fontWeight:600,color:C.cafe,marginBottom:10}}>{ed.item}</div>
+      <Sel label="Novo status" value={ed.status} onChange={v=>setEd(x=>({...x,status:v}))} options={IS_STATUS_ITEM}/>
+      <div style={{marginTop:10}}><label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase",display:"block",marginBottom:6}}>O que foi feito e como foi feito (rotina) *</label>
+        <textarea value={ed.feedback} onChange={e=>setEd(x=>({...x,feedback:e.target.value}))} rows={5} placeholder="Conte o que você fez, como fez e como ficou a rotina..." style={{width:"100%",padding:"9px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13,fontFamily:"inherit",boxSizing:"border-box"}}/></div>
+      <div style={{fontSize:11,color:C.oliva,margin:"6px 0 10px"}}>O status só é salvo depois que você escrever o retorno.</div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn><Btn onClick={salvar} disabled={salvando||String(ed.feedback||"").trim().length<15}>{salvando?"Salvando...":"Salvar"}</Btn></div>
+    </Modal>}
+  </Tela>);
+};
+
 const fornGrupos=(finance=[],contas=[])=>{
   const desp=finance.filter(f=>f&&f.type==="despesa"&&!f.isTransferencia);
   const porForn=new Map();
@@ -3918,7 +4132,10 @@ const fornGrupos=(finance=[],contas=[])=>{
     return{nome:F.nome,compras,total,pago,falta:Math.max(0,total-pago),prox:prox?prox.venc:""};
   }).sort((a,b)=>(b.falta>0.009)-(a.falta>0.009)||String(a.prox||"9999").localeCompare(String(b.prox||"9999"))||a.nome.localeCompare(b.nome,"pt-BR"));
 };
-const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=>{
+const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pagina=false})=>{
+  const [selC,setSelC]=useState(()=>new Set());
+  const [imgF,setImgF]=useState(null);
+  const [mesAb,setMesAb]=useState("");
   const [busca,setBusca]=useState("");
   const [vinc,setVinc]=useState(null);
   const [ed,setEd]=useState(null);
@@ -3935,6 +4152,21 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
     setFinance&&setFinance(prev=>prev.map(x=>x.id===ed.id?{...x,clientName:String(ed.clientName||"").trim(),desc:ed.desc,dataVencimento:ed.dataVencimento||x.dataVencimento,...(ed.pago?{}:{value:Number(ed.value)||0})}:x));
     setEd(null);showSavedGlobal("Lançamento atualizado!");
   };
+  const chave=c=>c.itens[0].id;
+  const todasC=lista.flatMap(F=>F.compras.map(c=>({F,c})));
+  const todasSel=todasC.length>0&&todasC.every(x=>selC.has(chave(x.c)));
+  const togC=k=>setSelC(s=>{const n=new Set(s);n.has(k)?n.delete(k):n.add(k);return n;});
+  const togTodasC=()=>setSelC(s=>{const n=new Set(s);todasC.forEach(x=>todasSel?n.delete(chave(x.c)):n.add(chave(x.c)));return n;});
+  const escC=todasC.filter(x=>selC.has(chave(x.c)));
+  const paraItens=(x,i)=>({key:"f_"+chave(x.c),area:"A pagar",num:`Compra ${pad2(i+1)}`,emp:x.F.nome==="Sem fornecedor"?"":(escC.some(y=>y.F.nome!==escC[0].F.nome)?x.F.nome:""),nome:x.c.titulo,total:x.c.total,data:(x.c.itens[0]||{}).venc||"",parcelas:x.c.itens.map((q,n)=>({n:n+1,venc:q.venc,valor:q.valor,pago:q.pago?q.valorPago:0}))});
+  const enviarSelF=()=>{
+    if(!escC.length){alert("Marque as compras que quer enviar.");return;}
+    const nomes=[...new Set(escC.map(x=>x.F.nome))];
+    setImgF({cli:{name:nomes.length===1?nomes[0]:"Contas a pagar"},itens:escC.map(paraItens)});
+  };
+  const MESES_N=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+  const porMesF=(()=>{const m={};todasC.forEach(x=>x.c.itens.forEach(i=>{if(!i.venc)return;const k=String(i.venc).slice(0,7);if(!m[k])m[k]={k,v:0,pg:0,itens:[]};m[k].v+=i.valor;m[k].pg+=i.pago?Math.min(i.valorPago,i.valor):0;m[k].itens.push({forn:x.F.nome,tit:x.c.titulo,i});}));return Object.values(m).sort((a,b)=>a.k.localeCompare(b.k));})();
+  const mesAtualK=hojeS.slice(0,7);
   const aplicarVinc=()=>{
     const nome=String(vinc.nome||"").trim();
     if(!nome){alert("Digite o nome do fornecedor.");return;}
@@ -3948,8 +4180,7 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
     const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Parcelas por fornecedor</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#2C1810;font-size:12px}h1{font:italic 22px Georgia,serif;color:#6B4530;margin:0 0 2px}.sub{color:#777;margin-bottom:10px}h2{font-size:14px;margin:16px 0 2px;color:#6B4530;border-bottom:2px solid #C9A063;padding-bottom:2px}h3{font-size:12px;margin:8px 0 3px}table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:#F1E3C9;text-align:left;padding:4px 6px;font-size:10px}td{padding:4px 6px;border-bottom:1px solid #E5D9C8}.r{text-align:right}.ok{color:#2E6B5E}.ab{color:#c0392b;font-weight:bold}</style></head><body><h1>Parcelas por fornecedor</h1><div class="sub">Emitido em ${new Date().toLocaleDateString("pt-BR")} · Total ${fmtBRL(tot.v)} · Pago ${fmtBRL(tot.p)} · Falta ${fmtBRL(Math.max(0,tot.v-tot.p))}</div>${lista.map(F=>`<h2>${e(F.nome)} — pago ${fmtBRL(F.compras.reduce((s,c)=>s+c.pago,0))} · falta ${fmtBRL(F.compras.reduce((s,c)=>s+c.falta,0))}</h2>${F.compras.map(c=>`<h3>${e(c.titulo)}</h3><table><thead><tr><th>Parcela</th><th>Vencimento</th><th class="r">Valor</th><th>Situação</th></tr></thead><tbody>${c.itens.map((i,ix)=>`<tr><td>${i.num||ix+1}${c.parcelado?"/"+c.itens.length:""} ${c.parcelado?"":e(i.desc)}</td><td>${i.venc?fmtDate(i.venc):"—"}</td><td class="r">${fmtBRL(i.valor)}</td><td class="${i.pago?"ok":"ab"}">${i.pago?"Pago"+(i.dataPag?" em "+fmtDate(i.dataPag):""):"Em aberto"}</td></tr>`).join("")}</tbody></table>`).join("")}`).join("")}</body></html>`;
     evAbrirImprimir(html);
   };
-  return(
-  <Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>
+  const corpo=(<>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginBottom:10}}>
       <Sel label="Fornecedor" value={fForn} onChange={setFForn} options={[{v:"",l:"Todos os fornecedores"},...todos.map(F=>({v:F.nome,l:F.nome}))]}/>
       <Inp label="Buscar (fornecedor, descrição da compra ou conta)" value={busca} onChange={setBusca} placeholder="Ex.: tinta, Nubank, Leroy..."/>
@@ -3961,7 +4192,22 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
     <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:10,fontSize:13}}>
       <span>Total: <b>{fmtBRL(tot.v)}</b></span><span style={{color:C.verde}}>Pago: <b>{fmtBRL(tot.p)}</b></span><span style={{color:C.vermelho}}>Falta: <b>{fmtBRL(Math.max(0,tot.v-tot.p))}</b></span>
       <Btn sm v="ghost" onClick={imprimir}>🖨 Imprimir</Btn>
+      <Btn sm onClick={enviarSelF}>🖼️ Enviar compras marcadas{escC.length?` (${escC.length})`:""}</Btn>
+      <label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,color:C.cafe}}><input type="checkbox" checked={todasSel} onChange={togTodasC}/>Marcar todas</label>
     </div>
+    {porMesF.length>0&&<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,marginBottom:12,overflow:"hidden"}}>
+      <div style={{padding:"9px 14px",background:C.linho,fontSize:14,fontWeight:700,color:C.cafe}}>📅 A pagar mês a mês <span style={{fontSize:11,fontWeight:400,color:C.oliva}}>· até {MESES_N[Number(porMesF[porMesF.length-1].k.slice(5))-1]}/{porMesF[porMesF.length-1].k.slice(0,4)}</span></div>
+      <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:480}}>
+        <thead><tr style={{textAlign:"left",color:C.oliva,fontSize:11}}><th style={{padding:"6px 12px"}}>Mês</th><th style={{padding:"6px 8px",textAlign:"right"}}>Parcelas</th><th style={{padding:"6px 8px",textAlign:"right"}}>Valor</th><th style={{padding:"6px 8px",textAlign:"right"}}>Pago</th><th style={{padding:"6px 12px",textAlign:"right"}}>A pagar</th></tr></thead>
+        <tbody>{porMesF.map(m=>{const falta=Math.max(0,m.v-m.pg);const atras=m.k<mesAtualK&&falta>0.009;const ab=mesAb===m.k;return(<React.Fragment key={m.k}>
+          <tr onClick={()=>setMesAb(ab?"":m.k)} style={{cursor:"pointer",borderTop:`1px solid ${C.linho}`,background:m.k===mesAtualK?"#FBF3E2":"#fff"}}>
+            <td style={{padding:"7px 12px",fontWeight:700,color:atras?C.vermelho:C.cafe}}>{ab?"▾":"▸"} {MESES_N[Number(m.k.slice(5))-1]}/{m.k.slice(0,4)}{m.k===mesAtualK&&<span style={{fontSize:10,color:C.dourado,marginLeft:6}}>mês atual</span>}{atras&&<span style={{fontSize:10,marginLeft:6}}>atrasado</span>}</td>
+            <td style={{padding:"7px 8px",textAlign:"right"}}>{m.itens.length}</td><td style={{padding:"7px 8px",textAlign:"right"}}>{fmtBRL(m.v)}</td><td style={{padding:"7px 8px",textAlign:"right",color:C.verde}}>{fmtBRL(m.pg)}</td>
+            <td style={{padding:"7px 12px",textAlign:"right",fontWeight:700,color:falta>0.009?C.vermelho:C.verde}}>{falta>0.009?fmtBRL(falta):"Pago"}</td></tr>
+          {ab&&<tr><td colSpan={5} style={{padding:"4px 12px 8px 28px",background:"#FDFBF7"}}>{m.itens.slice().sort((a,b)=>String(a.i.venc).localeCompare(String(b.i.venc))).map((x,ix)=>(<div key={ix} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,flexWrap:"wrap"}}><span style={{width:84,color:C.oliva}}>{fmtDate(x.i.venc)}</span><span style={{flex:1,minWidth:160,color:C.cafe}}><b>{x.forn}</b> · {x.tit}</span><b>{fmtBRL(x.i.valor)}</b><span style={{width:80,textAlign:"right",fontWeight:700,color:x.i.pago?C.verde:C.vermelho}}>{x.i.pago?"✓ pago":"em aberto"}</span></div>))}</td></tr>}
+        </React.Fragment>);})}
+          <tr style={{borderTop:`2px solid ${C.cafe}`,fontWeight:700}}><td style={{padding:"7px 12px"}}>Total</td><td style={{padding:"7px 8px",textAlign:"right"}}>{porMesF.reduce((s,m)=>s+m.itens.length,0)}</td><td style={{padding:"7px 8px",textAlign:"right"}}>{fmtBRL(porMesF.reduce((s,m)=>s+m.v,0))}</td><td style={{padding:"7px 8px",textAlign:"right",color:C.verde}}>{fmtBRL(porMesF.reduce((s,m)=>s+m.pg,0))}</td><td style={{padding:"7px 12px",textAlign:"right",color:C.vermelho}}>{fmtBRL(Math.max(0,porMesF.reduce((s,m)=>s+m.v-m.pg,0)))}</td></tr>
+        </tbody></table></div></div>}
     <div style={{maxHeight:"60vh",overflowY:"auto"}}>
       {lista.length===0&&<div style={{padding:20,textAlign:"center",color:C.oliva,fontStyle:"italic"}}>Nenhuma conta a pagar encontrada com esses filtros.</div>}
       {lista.map(F=>(<div key={F.nome} style={{border:`1px solid ${C.areia}`,borderRadius:8,marginBottom:10,background:"#fff"}}>
@@ -3970,7 +4216,7 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
           <span style={{fontSize:12}}>pago <b style={{color:C.verde}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.pago,0))}</b> · falta <b style={{color:C.vermelho}}>{fmtBRL(F.compras.reduce((s,c)=>s+c.falta,0))}</b></span>
         </div>
         {F.compras.map((c,ci)=>(<div key={ci} style={{padding:"8px 12px"}}>
-          <div style={{fontSize:12,fontWeight:700,color:C.oliva,marginBottom:4}}>{c.parcelado?"💳 ":"📄 "}{c.titulo} {c.parcelado&&<span style={{fontWeight:400}}>· {c.itens.filter(i=>i.pago).length} de {c.itens.length} parcelas pagas · falta {fmtBRL(c.falta)}</span>} {setFinance&&<button onClick={()=>setVinc({ids:c.itens.map(i=>i.id),nome:F.nome==="Sem fornecedor"?"":F.nome,titulo:c.titulo})} style={{marginLeft:6,fontSize:10,padding:"2px 8px",borderRadius:10,border:`1px solid ${C.areia}`,background:"#fff",color:C.cafe,cursor:"pointer"}}>🔗 {F.nome==="Sem fornecedor"?"Vincular fornecedor":"Trocar fornecedor"}</button>}</div>
+          <div style={{fontSize:12,fontWeight:700,color:C.oliva,marginBottom:4}}><input type="checkbox" checked={selC.has(chave(c))} onChange={()=>togC(chave(c))} style={{marginRight:6}}/>{c.parcelado?"💳 ":"📄 "}{c.titulo} {c.parcelado&&<span style={{fontWeight:400}}>· {c.itens.filter(i=>i.pago).length} de {c.itens.length} parcelas pagas · falta {fmtBRL(c.falta)}</span>} {setFinance&&<button onClick={()=>setVinc({ids:c.itens.map(i=>i.id),nome:F.nome==="Sem fornecedor"?"":F.nome,titulo:c.titulo})} style={{marginLeft:6,fontSize:10,padding:"2px 8px",borderRadius:10,border:`1px solid ${C.areia}`,background:"#fff",color:C.cafe,cursor:"pointer"}}>🔗 {F.nome==="Sem fornecedor"?"Vincular fornecedor":"Trocar fornecedor"}</button>}</div>
           {c.itens.map((i,ix)=>{const atras=!i.pago&&i.venc&&i.venc<hojeS;return(
             <div key={i.id} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,alignItems:"center"}}>
               <span style={{width:46,color:C.oliva}}>{c.parcelado?`${i.num||ix+1}/${c.itens.length}`:"•"}</span>
@@ -4001,7 +4247,9 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose})=
       <div style={{fontSize:11,color:C.oliva,margin:"6px 0"}}>Só o nome do fornecedor é alterado, em todas as parcelas desta compra. Valores, datas e pagamentos continuam como estão.</div>
       <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}><Btn sm v="ghost" onClick={()=>setVinc(null)}>Cancelar</Btn><Btn sm onClick={aplicarVinc}>Salvar</Btn></div>
     </div>}
-  </Modal>);
+    {imgF&&<PedidoCopiaImagem cliente={imgF.cli} itens={imgF.itens} titulo="Contas a pagar — parcelas" onClose={()=>setImgF(null)}/>}
+  </>);
+  return pagina?(<div className="fade" style={{padding:20,maxWidth:1100}}><div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe,marginBottom:4}}>📊 Resumo a pagar</div><div style={{fontSize:12,color:C.oliva,marginBottom:12}}>Parcelas por fornecedor, o que já foi pago e quanto vence em cada mês.</div>{corpo}</div>):(<Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>{corpo}</Modal>);
 };
 
 const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS}) => {
@@ -5680,7 +5928,11 @@ const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos",mos
     const altP=Math.max(46,Math.ceil(altNome/ps.length));
     linhas.push({it,ps,nl,el,altP,idx});
   });
-  const H=190+linhas.reduce((s,l)=>s+l.altP*l.ps.length,0)+130;
+  const mm={};itens.forEach(it=>{(it.parcelas||[]).forEach(q=>{if(!q.venc)return;const k=String(q.venc).slice(0,7);if(!mm[k])mm[k]={k,n:0,v:0,pg:0};mm[k].n++;mm[k].v+=q.valor;mm[k].pg+=Math.min(q.pago,q.valor);});});
+  const NM=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+  const meses=Object.values(mm).filter(m=>m.v-m.pg>0.009).sort((a,b)=>a.k.localeCompare(b.k));
+  const altMes=meses.length?(70+meses.length*34+44):0;
+  const H=190+linhas.reduce((s,l)=>s+l.altP*l.ps.length,0)+130+altMes;
   const cv=document.createElement("canvas");cv.width=W*esc;cv.height=H*esc;const g=cv.getContext("2d");g.scale(esc,esc);
   g.fillStyle="#FDFBF7";g.fillRect(0,0,W,H);
   g.fillStyle="#6B4530";g.fillRect(0,0,W,110);
@@ -5719,6 +5971,17 @@ const histDesenhar=(cliente,itens,marca,titulo="Resumo de compras e pedidos",mos
   });
   if(!linhas.length){g.font="italic 14px Arial";g.fillStyle="#5B4636";g.fillText("Nenhum pedido selecionado.",x0+10,y+30);y+=50;}
   y+=22;
+  if(meses.length){
+    g.font="bold 15px Arial";g.fillStyle="#6B4530";g.fillText("Quanto fica a pagar mês a mês",x0,y+16);y+=28;
+    const mc=[{t:"Mês",w:tw*0.34},{t:"Parcelas",w:tw*0.14,r:1},{t:"Valor",w:tw*0.18,r:1},{t:"Já pago",w:tw*0.16,r:1},{t:"A pagar",w:tw*0.18,r:1}];
+    g.fillStyle="#6B4530";g.fillRect(x0,y,tw,30);let mx=x0;g.font="bold 12px Arial";g.fillStyle="#FDFBF7";
+    mc.forEach(c=>{g.textAlign=c.r?"right":"left";g.fillText(c.t,c.r?mx+c.w-10:mx+10,y+20);mx+=c.w;});g.textAlign="left";y+=30;
+    meses.forEach((m,i)=>{g.fillStyle=i%2===0?"#F7F1E6":"#FFFFFF";g.fillRect(x0,y,tw,34);let cx=x0;
+      g.font="bold 13px Arial";g.fillStyle="#2C1810";g.fillText(`${NM[Number(m.k.slice(5))-1]}/${m.k.slice(0,4)}`,cx+10,y+22);cx+=mc[0].w;
+      g.textAlign="right";g.font="13px Arial";g.fillText(String(m.n),cx+mc[1].w-10,y+22);cx+=mc[1].w;g.fillText(fmtBRL(m.v),cx+mc[2].w-10,y+22);cx+=mc[2].w;
+      g.fillStyle="#2E6B5E";g.fillText(fmtBRL(m.pg),cx+mc[3].w-10,y+22);cx+=mc[3].w;g.fillStyle="#c0392b";g.font="bold 13px Arial";g.fillText(fmtBRL(m.v-m.pg),cx+mc[4].w-10,y+22);g.textAlign="left";y+=34;});
+    g.fillStyle="#E5D9C8";g.fillRect(x0,y,tw,1);y+=44;
+  }
   const caixa=(rot,val,cor,cx)=>{g.fillStyle="#F7F1E6";g.fillRect(cx,y,tw/3-10,64);g.fillStyle=cor;g.fillRect(cx,y,4,64);g.font="11px Arial";g.fillStyle="#5B4636";g.fillText(rot.toUpperCase(),cx+16,y+22);g.font="bold 22px Arial";g.fillStyle=cor;g.fillText(fmtBRL(val),cx+16,y+50);};
   caixa("Total comprado",totC,"#6B4530",x0);caixa("Total pago",totP,"#2E6B5E",x0+tw/3+5);caixa("Saldo a pagar",Math.max(0,totC-totP),totC-totP>0.009?"#c0392b":"#2E6B5E",x0+2*tw/3+10);
   g.font="italic 12px Georgia,serif";g.fillStyle="#5B4636";g.textAlign="center";g.fillText("Obrigada pela confiança! 🤎",W/2,y+96);g.textAlign="left";
@@ -5768,10 +6031,10 @@ const HistoricoImagem=({cliente,orders,finance,onClose})=>{
 };
 
 // ═══ RESUMO DE PEDIDOS (Financeiro): vendas x pago x saldo, por cliente e por frente ═══
-const PedidoCopiaImagem=({cliente,itens,onClose})=>{
+const PedidoCopiaImagem=({cliente,itens,onClose,titulo})=>{
   const [img,setImg]=useState(null);
   const [mostrarParc,setMostrarParc]=useState(true);
-  useEffect(()=>{const cv=histDesenhar(cliente,itens,"Simara Lobui",itens.length>1?"Pedidos — negociação":"Cópia do pedido — negociação",mostrarParc);cv.toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},[mostrarParc]);
+  useEffect(()=>{const cv=histDesenhar(cliente,itens,"Simara Lobui",titulo||(itens.length>1?"Pedidos — negociação":"Cópia do pedido — negociação"),mostrarParc);cv.toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},[mostrarParc]);
   const nomeArq=`pedido${itens.length>1?"s":""}-${normNome(cliente.name).replace(/\s+/g,"-")}${itens.length===1?"-"+String(itens[0].num).replace(/\s+/g,"-").toLowerCase():""}.png`;
   const baixar=()=>{if(!img)return;const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
   const compartilhar=async()=>{
@@ -11326,6 +11589,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
             {x.responsavel?`👤 ${x.responsavel}  `:""}{x.origem?`· ${x.origem}  `:""}
             <span style={{color:atrasada?C.vermelho:C.oliva,fontWeight:atrasada?700:400}}>{x.prazo?`📅 ${fmtDate(x.prazo)}`:"sem prazo"}</span>
           </div>
+          {(x.retornos||[]).length>0&&(()=>{const u=x.retornos[x.retornos.length-1];return <div style={{marginTop:6,background:C.linho,borderRadius:6,padding:"6px 10px",fontSize:12}}><div style={{fontSize:10,color:C.oliva}}>💬 {u.por} · {u.em?fmtDate(String(u.em).slice(0,10)):""}</div><div style={{whiteSpace:"pre-wrap"}}>{u.feedback}</div></div>;})()}
           <div style={{display:"flex",gap:6,marginTop:10,flexWrap:"wrap"}}>
             {IS_STATUS_ITEM.filter(s=>s!==x.status).map(s=>(
               <Btn key={s} sm v="ghost" onClick={()=>upd(pp=>isStatusPendencia(pp,x.id,s))}>{s}</Btn>
@@ -15953,6 +16217,8 @@ function App() {
   const [projetosContinua, setProjetosContinua]=useStorage("projetosContinua", []);
   const [prospeccao, setProspeccao]=useStorage("prospeccao", []);
   const [implantacoes, setImplantacoes]=useStorage("implantacoes", []);
+  const [portalCfg, setPortalCfg]=useStorage("portalNext", {token:"",senhaHash:"",ativo:false});
+  const portalNext=usePortalNext(portalCfg,implantacoes,setImplantacoes);
   DADOS_CLI.consultoria=consultoria;DADOS_CLI.obras=obras;DADOS_CLI.projetosContinua=projetosContinua;DADOS_CLI.implantacoes=implantacoes;
   const [personalDespesas, setPersonalDespesas]=useStorage("personalDespesas", INIT.personalDespesas);
   const [personalReceitas, setPersonalReceitas]=useStorage("personalReceitas", INIT.personalReceitas);
@@ -16143,6 +16409,7 @@ function App() {
           {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
           {view==="production"  &&<Production orders={orders} products={products}/>}
           {view==="stock"       &&<Stock stockSup={stockSup} setStockSup={setStockSup} products={products} setProducts={setProducts} modelos={modelos}/>}
+          {view==="fin_pagar_resumo"&&<ParcelasFornecedor pagina finance={finance} contas={contas} clients={clients} setFinance={setFinance}/>}
           {view==="fin_resumo"  &&<ResumoPedidos clients={clients} orders={orders} finance={finance}/>}
           {view==="fin_receber" &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
           {view==="fin_pagar"   &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
@@ -16158,6 +16425,7 @@ function App() {
           {view==="cad_prod" &&<Config modo="cadastros" initialTab="producao" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_pag" &&<Config modo="cadastros" initialTab="pagamentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config}/>}
+          {view==="portal_next"  &&<PortalNextAdmin cfg={portalCfg} setCfg={setPortalCfg} info={portalNext.info} retornos={portalNext.retornos} implantacoes={implantacoes}/>}
           {view==="cad_diario"   &&<DiarioProjetos registros={diarioProjetos} setRegistros={setDiarioProjetos} clients={clients} implantacoes={implantacoes} projetosContinua={projetosContinua}/>}
           {view==="rel_cons"     &&<RelVendas linha="Consultoria" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
           {view==="rel_art"      &&<RelVendas linha="Artesanato" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
@@ -16179,7 +16447,7 @@ function App() {
   );
 }
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App/>);
+    root.render(PORTAL_TOKEN?<PortalNext token={PORTAL_TOKEN}/>:<App/>);
     document.getElementById('loading').style.display='none';
   </script>
 </body>
