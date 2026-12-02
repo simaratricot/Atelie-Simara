@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v150 · 2026-12-02 firestore-travou";
+const APP_BUILD = "v151 · 2026-12-02 duracao-atendimento";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -12169,6 +12169,8 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
   const calcDuracao=(ini,fim)=>{if(!ini||!fim)return 0;const[hI,mI]=ini.split(":").map(Number);const[hF,mF]=fim.split(":").map(Number);return Math.max(0,Math.round(((hF*60+mF)-(hI*60+mI))/60*1e6)/1e6);};
   // duração exata do atendimento: recalcula pelos horários quando existem (corrige gravações antigas arredondadas)
   const durEx=(a)=>calcDuracao(a.horaInicio,a.horaFim)||Number(a.duracao||0);
+  const parseHoras=(s)=>{const t=String(s||"").trim();if(!t)return 0;const m=t.match(/^(\d+)\s*[:hH]\s*(\d{0,2})\s*(?:min)?$/);if(m)return Number(m[1])+(Number(m[2]||0))/60;const n=parseFloat(t.replace(",","."));return isNaN(n)||n<0?0:n;};
+  const durHoraTxt=(h)=>{h=Number(h)||0;if(h<=0)return "";const tm=Math.round(h*60);return `${Math.floor(tm/60)}:${String(tm%60).padStart(2,"0")}`;};
   const fmtHoras=(h)=>{if(!h||h===0)return "0h";const hrs=Math.floor(h);const mins=Math.round((h-hrs)*60);return mins>0?`${hrs}h${String(mins).padStart(2,"0")}`:`${hrs}h`;};
   const num=(v)=>{const n=Number(String(v==null?"":v).replace(",","."));return isNaN(n)?0:n;};
   const taxaHora=(p)=>{if(!p)return 0;const vh=num(p.valorHora);if(vh<=0)return 0;return(p.tipoCobranca==="Por hora"||["Por medição","Pacote de horas"].includes(p.tipo))?vh:0;};
@@ -12241,7 +12243,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
   const saveAtend=()=>{
     if(!sel||!atendForm.assunto)return;
     if(atendForm.proximaData&&!jnPerguntar({data:atendForm.proximaData,hora:atendForm.proximaHora||"09:00",tipo:"Consultoria",desc:`Consultoria — ${sel.clienteNome}`}))return;
-    const dur=calcDuracao(atendForm.horaInicio,atendForm.horaFim)||Number(atendForm.duracao)||0;
+    const dur=atendForm.durManual?(Number(atendForm.duracao)||0):(calcDuracao(atendForm.horaInicio,atendForm.horaFim)||Number(atendForm.duracao)||0);
     const rateAt=taxaHora(sel)>0?taxaHora(sel):num(atHora);
     const valAuto=Math.round(rateAt*dur*100)/100;
     const extraPed=(taxaHora(sel)<=0&&num(atHora)>0)?{valorHora:num(atHora)}:{};
@@ -12254,7 +12256,8 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     const lancar=!!atendForm.lancarFinanceiro&&!jaLanc&&valFinal>0;
     const finId=lancar?uid():(jaLanc?atendForm.financeiroId:null);
     const vencFin=atendForm.dataVencFin||today;
-    const novo={...atendForm,id:atendForm.id||uid(),duracao:dur,valor:Number(atendForm.valor)>0?Number(atendForm.valor):0,lancarFinanceiro:false,financeiroId:finId};
+    const conflitoHor=atendForm.durManual&&Math.abs(calcDuracao(atendForm.horaInicio,atendForm.horaFim)-dur)>0.001;
+    const novo={...atendForm,...(conflitoHor?{horaInicio:"",horaFim:""}:{}),durTxt:undefined,durManual:undefined,id:atendForm.id||uid(),duracao:dur,valor:Number(atendForm.valor)>0?Number(atendForm.valor):0,lancarFinanceiro:false,financeiroId:finId};
 
     if(atendForm.id){
       setConsultoria(prev=>prev.map(c=>c.id===sel.id?{...c,...extraPed,atendimentos:(c.atendimentos||[]).map(a=>a.id===novo.id?novo:a)}:c));
@@ -13040,11 +13043,15 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
             <Inp label="Data" type="date" value={atendForm.data} onChange={v=>setAtendForm(f=>({...f,data:v}))}/>
             <Sel label="Tipo" value={atendForm.tipo} onChange={v=>setAtendForm(f=>({...f,tipo:v}))} options={TIPOS_ATEND_C}/>
-            <Inp label="Hora início" value={atendForm.horaInicio} onChange={v=>{const d=calcDuracao(v,atendForm.horaFim);setAtendForm(f=>({...f,horaInicio:v,duracao:d>0?d:f.duracao}));}} placeholder="09:00"/>
-            <Inp label="Hora fim" value={atendForm.horaFim} onChange={v=>{const d=calcDuracao(atendForm.horaInicio,v);setAtendForm(f=>({...f,horaFim:v,duracao:d>0?d:f.duracao}));}} placeholder="10:30"/>
+            <Inp label="Hora início" value={atendForm.horaInicio} onChange={v=>{const d=calcDuracao(v,atendForm.horaFim);setAtendForm(f=>({...f,horaInicio:v,durManual:false,durTxt:undefined,duracao:d>0?d:f.duracao}));}} placeholder="09:00"/>
+            <Inp label="Hora fim" value={atendForm.horaFim} onChange={v=>{const d=calcDuracao(atendForm.horaInicio,v);setAtendForm(f=>({...f,horaFim:v,durManual:false,durTxt:undefined,duracao:d>0?d:f.duracao}));}} placeholder="10:30"/>
+          </div>
+          <div>
+            <Inp label="Duração (horas) — ex.: 1:30 ou 1,5" value={atendForm.durTxt!==undefined?atendForm.durTxt:durHoraTxt(atendForm.duracao)} onChange={v=>setAtendForm(f=>({...f,durTxt:v,durManual:true,duracao:parseHoras(v)}))} placeholder="Ex.: 3:20"/>
+            <div style={{fontSize:10,color:C.oliva,marginTop:3}}>Preencha o horário de início e fim, ou digite a duração direto aqui. Se digitar a duração diferente do horário, ela vale e os horários de início e fim são limpos ao salvar.</div>
           </div>
           {(()=>{
-            const durAt=calcDuracao(atendForm.horaInicio,atendForm.horaFim)||Number(atendForm.duracao)||0;
+            const durAt=atendForm.durManual?(Number(atendForm.duracao)||0):(calcDuracao(atendForm.horaInicio,atendForm.horaFim)||Number(atendForm.duracao)||0);
             const cobra=sel.tipoCobranca==="Por hora"||["Por medição","Pacote de horas"].includes(sel.tipo);
             const semTaxa=taxaHora(sel)<=0;
             const rateAt=semTaxa?num(atHora):taxaHora(sel);
