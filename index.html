@@ -23,7 +23,8 @@
     firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
     // Habilita cache offline para funcionar sem internet
-    db.enablePersistence().catch(e => console.warn("Offline persistence:", e.code));
+    // (a página do portal do Deivid não usa cache offline, pra não conflitar com outra aba aberta)
+    if (!/[?&]portal=/.test(location.search)) db.enablePersistence().catch(e => console.warn("Offline persistence:", e.code));
   </script>
   <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -110,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v149 · 2026-12-02 dias-no-formulario";
+const APP_BUILD = "v150 · 2026-12-02 firestore-travou";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -654,6 +655,12 @@ const _backupNuvem = async (key) => {
 // documento só com o array inteiro — assim o tamanho de um produto nunca
 // compromete o salvamento dos outros.
 const COLECAO_POR_ITEM = new Set(["products","obrasFotos"]);
+const msgNuvem = (key, e) => {
+  const m = String((e && e.message) || "");
+  if (/INTERNAL ASSERTION|Unexpected state/i.test(m))
+    return `⚠ A conexão com a nuvem travou nesta aba (falha conhecida do Firebase). Seus dados de "${key}" estão salvos neste aparelho. Atualize a página (F5) e ele volta a sincronizar sozinho.`;
+  return `⚠ Não consegui salvar "${key}" na nuvem (${m||"erro desconhecido"}). Ficou salvo neste aparelho, mas confira sua internet e tente de novo — ou abra em outro aparelho pra ver se já chegou.`;
+};
 
 const _ultimoJsonCol = {};
 const fbSaveColecao = (key, arrayValue) => {
@@ -686,7 +693,7 @@ const fbSaveColecao = (key, arrayValue) => {
       const remover = [...idsAntigos].filter(id => !idsNovos.has(id));
       await Promise.all(remover.map(id => colRef.doc(id).delete()));
     } catch(e) {
-      showSaveError(`⚠ Não consegui salvar "${key}" na nuvem (${(e&&e.message)||"erro desconhecido"}). Ficou salvo neste aparelho, mas confira sua internet e tente de novo — ou abra em outro aparelho pra ver se já chegou.`);
+      showSaveError(msgNuvem(key,e));
     }
     finally { _fbPendentes--; }
   });
@@ -766,7 +773,7 @@ const fbSave = (key, value) => {
       });
       _marcarBase("atelie_" + key, _t);
     } catch(e) {
-      showSaveError(`⚠ Não consegui salvar "${key}" na nuvem (${(e&&e.message)||"erro desconhecido"}). Ficou salvo neste aparelho, mas confira sua internet e tente de novo — ou abra em outro aparelho pra ver se já chegou.`);
+      showSaveError(msgNuvem(key,e));
     }
     finally { _fbPendentes--; }
   });
@@ -4079,11 +4086,15 @@ const usePortalNext=(cfg,imps,setImps)=>{
   const [retornos,setRetornos]=useState([]);
   const [info,setInfo]=useState({pub:"",erro:""});
   const token=cfg&&cfg.token,ativo=!!(cfg&&cfg.ativo&&cfg.token);
+  const ultimo=useRef("");
   useEffect(()=>{
     if(!ativo||!imps||!imps.length)return;
     const t=setTimeout(()=>{
       const snap=JSON.parse(JSON.stringify({...pnMontar(imps),senhaHash:cfg.senhaHash||"",ativo:true}));
-      pnDoc(token).set(snap,{merge:true}).then(()=>setInfo(i=>({...i,pub:snap.atualizadoEm,erro:""}))).catch(e=>setInfo(i=>({...i,erro:String((e&&e.message)||e)})));
+      const assinatura=JSON.stringify({...snap,atualizadoEm:""});
+      if(assinatura===ultimo.current)return;
+      ultimo.current=assinatura;
+      pnDoc(token).set(snap,{merge:true}).then(()=>setInfo(i=>({...i,pub:snap.atualizadoEm,erro:""}))).catch(e=>{ultimo.current="";setInfo(i=>({...i,erro:String((e&&e.message)||e)}));});
     },1500);
     return()=>clearTimeout(t);
   },[ativo,token,cfg&&cfg.senhaHash,imps]);
