@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v148 · 2026-12-02 pacote-em-dias";
+const APP_BUILD = "v149 · 2026-12-02 dias-no-formulario";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -10449,9 +10449,9 @@ const IS_CHECKLIST_ITENS=[
 ];
 
 const isHoje=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().split("T")[0];};
-const IS_CAMPOS=["clientId","clienteNome","empresa","sistema","responsavel","desenvolvedor","dataInicio","dataPrevista","horasContratadas","status","obs"];
+const IS_CAMPOS=["clientId","clienteNome","empresa","sistema","responsavel","desenvolvedor","dataInicio","dataPrevista","horasContratadas","diasContratados","horasPorDia","status","obs"];
 const isForm=(p)=>{
-  const base={clientId:"",clienteNome:"",empresa:"",sistema:"",responsavel:"Simara Lobui",desenvolvedor:"",dataInicio:isHoje(),dataPrevista:"",horasContratadas:"",status:"Em implantação",obs:""};
+  const base={clientId:"",clienteNome:"",empresa:"",sistema:"",responsavel:"Simara Lobui",desenvolvedor:"",dataInicio:isHoje(),dataPrevista:"",horasContratadas:"",diasContratados:"",horasPorDia:"",status:"Em implantação",obs:""};
   if(!p)return base;
   const o={id:p.id};IS_CAMPOS.forEach(k=>{o[k]=p[k]===undefined||p[k]===null?base[k]:p[k];});return o;
 };
@@ -11132,6 +11132,8 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
         <Inp label="Data de início" type="date" value={form.dataInicio} onChange={v=>F("dataInicio",v)}/>
         <Inp label="Previsão de conclusão" type="date" value={form.dataPrevista} onChange={v=>F("dataPrevista",v)}/>
         <Inp label="Horas contratadas/estimadas" type="number" value={form.horasContratadas} onChange={v=>F("horasContratadas",v)}/>
+        <Inp label="Pacote em dias (opcional) — dias contratados" type="number" value={form.diasContratados} onChange={v=>F("diasContratados",v)} placeholder="Ex.: 15"/>
+        <Inp label="Horas de atendimento por dia (opcional)" type="number" value={form.horasPorDia} onChange={v=>F("horasPorDia",v)} placeholder="Ex.: 2"/>
         <Sel label="Status" value={form.status} onChange={v=>F("status",v)} options={IS_STATUS}/>
         <div style={{gridColumn:"1 / -1"}}><Inp label="Observações" rows={2} value={form.obs} onChange={v=>F("obs",v)}/></div>
       </div>
