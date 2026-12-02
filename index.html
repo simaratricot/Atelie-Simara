@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v144 · 2026-12-02 portal-next01";
+const APP_BUILD = "v146 · 2026-12-02 ajustes-portal-horas-saldo";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -3895,6 +3895,108 @@ const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
 };
 
 // ═══ PARCELAS POR FORNECEDOR (Contas a Pagar): o que já foi pago e o que falta ═══
+// ═══ CARTÃO DE AGENDAMENTO + CONVITE PARA A AGENDA DO CLIENTE (.ics / Google Agenda) ═══
+const cvDados=(c)=>{
+  const a=jnMin(c.hora)!=null?jnMin(c.hora):null;if(a==null||!c.data)return null;
+  const b=jnMin(c.horaFim);const dur=(b!=null&&b>a)?b-a:(Number(c.duracao)>0?Number(c.duracao):60);
+  return {ini:a,fim:a+dur,dur};
+};
+const cvUTC=(data,min)=>{
+  const [y,m,d]=data.split("-").map(Number);const t=new Date(Date.UTC(y,m-1,d,0,0,0)+(min+180)*60000);const p=n=>String(n).padStart(2,"0");
+  return `${t.getUTCFullYear()}${p(t.getUTCMonth()+1)}${p(t.getUTCDate())}T${p(t.getUTCHours())}${p(t.getUTCMinutes())}00Z`;
+};
+const cvFmtHora=(min)=>{const m=((min%1440)+1440)%1440;return `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`;};
+const cvTexto=(c,o)=>{const x=cvDados(c);const d=new Date(c.data+"T12:00:00");return `Olá${o.para?`, ${o.para}`:""}! Segue o agendamento: ${c.desc} — ${JN_DIAS[d.getDay()]}, ${d.toLocaleDateString("pt-BR")}, das ${cvFmtHora(x.ini)} às ${cvFmtHora(x.fim)}.${o.local?` Local/link: ${o.local}.`:""} Para salvar na sua agenda: ${cvGoogle(c,o)}`;};
+const cvGoogle=(c,o)=>{const x=cvDados(c);const e=encodeURIComponent;return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${e(c.desc||"Agendamento")}&dates=${cvUTC(c.data,x.ini)}/${cvUTC(c.data,x.fim)}&details=${e(o.msg||"")}&location=${e(o.local||"")}`;};
+const cvIcs=(c,o)=>{
+  const x=cvDados(c);const esc=s=>String(s||"").replace(/\\/g,"\\\\").replace(/;/g,"\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n");
+  const agora=new Date();const p=n=>String(n).padStart(2,"0");
+  const stamp=`${agora.getUTCFullYear()}${p(agora.getUTCMonth()+1)}${p(agora.getUTCDate())}T${p(agora.getUTCHours())}${p(agora.getUTCMinutes())}${p(agora.getUTCSeconds())}Z`;
+  const al=(trig,txt)=>["BEGIN:VALARM","TRIGGER:"+trig,"ACTION:DISPLAY","DESCRIPTION:"+esc(txt),"END:VALARM"];
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Simara Lobui//Agendamento//PT","CALSCALE:GREGORIAN","METHOD:PUBLISH","BEGIN:VEVENT",
+    `UID:${c.id||uid()}@simaralobui`,`DTSTAMP:${stamp}`,`DTSTART:${cvUTC(c.data,x.ini)}`,`DTEND:${cvUTC(c.data,x.fim)}`,
+    `SUMMARY:${esc(c.desc||"Agendamento")}`,`DESCRIPTION:${esc(o.msg||"")}`,...(o.local?[`LOCATION:${esc(o.local)}`]:[]),"STATUS:CONFIRMED",
+    ...(o.l1d?al("-P1D","Amanhã: "+(c.desc||"agendamento")):[]),...(o.l1h?al("-PT1H","Em 1 hora: "+(c.desc||"agendamento")):[]),
+    "END:VEVENT","END:VCALENDAR"].join("\r\n");
+};
+const cvDesenhar=(c,o)=>{
+  const W=900,esc=2,x=cvDados(c);const d=new Date(c.data+"T12:00:00");
+  const meses=["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  const diaSemLongo=["Domingo","Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado"][d.getDay()];
+  const m=document.createElement("canvas").getContext("2d");
+  const quebra=(txt,larg,fonte,max)=>{m.font=fonte;const ls=[];String(txt||"").split("\n").forEach(par=>{let l="";par.split(" ").forEach(w=>{const t=l?l+" "+w:w;if(m.measureText(t).width>larg&&l){ls.push(l);l=w;}else l=t;});ls.push(l);});return ls.slice(0,max);};
+  const tit=quebra(c.desc||"Agendamento",W-120,"bold 30px Arial",3);
+  const loc=o.local?quebra("📍 "+o.local,W-120,"20px Arial",3):[];
+  const msg=o.msg?quebra(o.msg,W-120,"18px Arial",6):[];
+  const lembTxt=[o.l1d&&"1 dia antes",o.l1h&&"1 hora antes"].filter(Boolean).join(" e ");
+  const H=130+30+130+tit.length*40+(loc.length?loc.length*28+16:0)+(msg.length?msg.length*26+24:0)+(lembTxt?60:0)+90;
+  const cv=document.createElement("canvas");cv.width=W*esc;cv.height=H*esc;const g=cv.getContext("2d");g.scale(esc,esc);
+  g.fillStyle="#FDFBF7";g.fillRect(0,0,W,H);
+  g.fillStyle="#6B4530";g.fillRect(0,0,W,110);g.fillStyle="#C9A063";g.fillRect(0,110,W,4);
+  g.fillStyle="#FDFBF7";g.font="italic 32px Georgia,serif";g.fillText("Simara Lobui",40,52);
+  g.font="15px Arial";g.fillStyle="#E5D9C8";g.fillText("Agendamento",40,82);
+  if(o.para){g.textAlign="right";g.font="bold 18px Arial";g.fillStyle="#FDFBF7";g.fillText(o.para,W-40,52);g.font="13px Arial";g.fillStyle="#E5D9C8";g.fillText("Reserve na sua agenda",W-40,82);g.textAlign="left";}
+  let y=150;
+  g.fillStyle="#F7F1E6";g.fillRect(40,y,W-80,110);g.fillStyle="#C9A063";g.fillRect(40,y,6,110);
+  g.font="bold 16px Arial";g.fillStyle="#6B4530";g.fillText(diaSemLongo.toUpperCase(),70,y+30);
+  g.font="bold 34px Georgia,serif";g.fillStyle="#2C1810";g.fillText(`${d.getDate()} de ${meses[d.getMonth()]} de ${d.getFullYear()}`,70,y+72);
+  g.textAlign="right";g.font="bold 30px Arial";g.fillStyle="#2E6B5E";g.fillText(`${cvFmtHora(x.ini)} às ${cvFmtHora(x.fim)}`,W-70,y+50);
+  g.font="13px Arial";g.fillStyle="#5B4636";g.fillText(`duração: ${Math.floor(x.dur/60)?Math.floor(x.dur/60)+"h":""}${x.dur%60?(x.dur%60)+"min":""}`.replace(/h$/,"h"),W-70,y+78);g.textAlign="left";
+  y+=150;
+  g.font="bold 30px Arial";g.fillStyle="#6B4530";tit.forEach((t,i)=>g.fillText(t,60,y+i*40));y+=tit.length*40;
+  if(loc.length){y+=6;g.font="20px Arial";g.fillStyle="#2C1810";loc.forEach((t,i)=>g.fillText(t,60,y+i*28+14));y+=loc.length*28+10;}
+  if(msg.length){y+=14;g.font="18px Arial";g.fillStyle="#5B4636";msg.forEach((t,i)=>g.fillText(t,60,y+i*26+12));y+=msg.length*26+10;}
+  if(lembTxt){y+=20;g.fillStyle="#E8F0EC";g.fillRect(40,y,W-80,44);g.font="15px Arial";g.fillStyle="#2E6B5E";g.fillText(`🔔 Lembrete na sua agenda: ${lembTxt}`,60,y+28);y+=44;}
+  g.font="italic 14px Georgia,serif";g.fillStyle="#5B4636";g.textAlign="center";g.fillText("Obrigada! Até lá 🤎",W/2,H-34);g.textAlign="left";
+  return cv;
+};
+const ConviteAgenda=({comp,onClose})=>{
+  const [para,setPara]=useState(comp.empresa||comp.clienteNome||"");
+  const [local,setLocal]=useState(comp.local||"");
+  const [msg,setMsg]=useState(comp.obs||"");
+  const [l1d,setL1d]=useState(true);const [l1h,setL1h]=useState(true);
+  const [img,setImg]=useState(null);
+  const ok=!!cvDados(comp);
+  const o={para,local,msg,l1d,l1h};
+  useEffect(()=>{if(!ok)return;const t=setTimeout(()=>{cvDesenhar(comp,o).toBlob(b=>setImg({url:URL.createObjectURL(b),blob:b}),"image/png");},250);return()=>clearTimeout(t);},[para,local,msg,l1d,l1h]);
+  const nome=`agendamento-${comp.data}`;
+  const baixarArq=(blob,arq)=>{const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=arq;a.click();};
+  const icsBlob=()=>new Blob([cvIcs(comp,o)],{type:"text/calendar;charset=utf-8"});
+  const baixarImg=()=>{if(img)baixarArq(img.blob,nome+".png");};
+  const baixarIcs=()=>baixarArq(icsBlob(),nome+".ics");
+  const copiar=()=>{const t=cvTexto(comp,o);try{navigator.clipboard.writeText(t);showSavedGlobal("Mensagem copiada!");}catch(e){window.prompt("Copie a mensagem:",t);}};
+  const enviar=async()=>{
+    if(!img)return;
+    try{
+      const fi=new File([img.blob],nome+".png",{type:"image/png"});const fc=new File([icsBlob()],nome+".ics",{type:"text/calendar"});
+      const texto=cvTexto(comp,o);
+      if(navigator.canShare&&navigator.canShare({files:[fi,fc]})){await navigator.share({files:[fi,fc],text:texto});return;}
+      if(navigator.canShare&&navigator.canShare({files:[fi]})){await navigator.share({files:[fi],text:texto});return;}
+    }catch(e){if(e&&e.name==="AbortError")return;}
+    baixarImg();baixarIcs();try{navigator.clipboard.writeText(cvTexto(comp,o));}catch(e){}
+    showSavedGlobal("Cartão e convite baixados, mensagem copiada. É só anexar no WhatsApp.");
+  };
+  return(<Modal title="📨 Enviar agendamento" onClose={onClose} wide>
+    {!ok&&<div style={{padding:12,background:"#FDECEA",color:C.vermelho,borderRadius:6,fontSize:13}}>Este compromisso precisa de data e horário (ex.: 08:00) para gerar o agendamento.</div>}
+    {ok&&<>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10,marginBottom:8}}>
+        <Inp label="Para (empresa ou pessoa)" value={para} onChange={setPara} placeholder="Ex.: Ecotec"/>
+        <Inp label="Local ou link da reunião" value={local} onChange={setLocal} placeholder="Ex.: https://meet.google.com/..."/>
+      </div>
+      <Inp label="Mensagem no cartão (opcional)" rows={2} value={msg} onChange={setMsg}/>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",margin:"8px 0 10px",fontSize:13,color:C.cafe}}>
+        <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={l1d} onChange={e=>setL1d(e.target.checked)}/>Lembrete 1 dia antes</label>
+        <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={l1h} onChange={e=>setL1h(e.target.checked)}/>Lembrete 1 hora antes</label>
+      </div>
+      {img?<img src={img.url} alt="Cartão de agendamento" style={{width:"100%",maxWidth:520,display:"block",margin:"0 auto",border:`1px solid ${C.areia}`,borderRadius:6}}/>:<div style={{padding:20,textAlign:"center",color:C.oliva}}>Gerando cartão...</div>}
+      <div style={{fontSize:11,color:C.oliva,margin:"8px 0"}}>Ao enviar, vão juntos o cartão (imagem) e o convite (.ics). Quando o cliente abre o convite, o compromisso entra na agenda dele (Google, iPhone ou Outlook) com os lembretes. A mensagem já leva também um link do Google Agenda.</div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap"}}>
+        <Btn v="ghost" onClick={onClose}>Fechar</Btn><Btn v="ghost" onClick={copiar}>📋 Copiar mensagem</Btn><Btn v="ghost" onClick={baixarImg}>⬇️ Cartão</Btn><Btn v="ghost" onClick={baixarIcs}>📅 Convite (.ics)</Btn><Btn onClick={enviar}>📲 Enviar / compartilhar</Btn>
+      </div>
+    </>}
+  </Modal>);
+};
+
 // ═══ PORTAL NEXT01 (página do gestor do sistema: pendências das implantações) ═══
 const PORTAL_TOKEN=(()=>{try{return new URLSearchParams(location.search).get("portal")||"";}catch(e){return "";}})();
 const pnDoc=(token)=>db.collection("atelie").doc("portal_"+token);
@@ -3907,12 +4009,12 @@ const pnEhNext=(p)=>p&&String(p.sistema||"").toLowerCase().replace(/\s+/g,"").in
 const pnH=(n)=>{const v=Number(n)||0;return (Math.round(v*10)/10).toString().replace(".",",")+"h";};
 const pnMontar=(imps)=>({
   atualizadoEm:new Date().toISOString(),
-  empresas:(imps||[]).filter(p=>pnEhNext(p)&&p.status!=="Cancelada").map(p=>{
+  empresas:(imps||[]).filter(p=>p&&p.status!=="Cancelada").map(p=>{
     const hs=isSessoesResumo(p),tr=isTreinoResumo(p),trl=isTrilhaGeral(p),cr=isCronogramaResumo(p);
     const chk=isChecklistResultado(p);
     return {id:p.id,empresa:p.empresa||p.clienteNome||"",status:p.status||"",
       evolucao:{preparacao:chk==="🟢 Pronto para treinar"?100:chk==="🟡 Parcial"?50:0,treinamento:tr.pct,trilha:trl.pct,cronograma:cr.pct},
-      horas:{previstas:hs.previstas,realizadas:hs.realizadas,saldo:hs.saldo},
+      horas:{previstas:Number(p.horasContratadas)||0,realizadas:hs.realizadas,saldo:(Number(p.horasContratadas)||0)-hs.realizadas},
       pendencias:(p.pendencias||[]).map(x=>({id:x.id,item:x.item||"",responsavel:x.responsavel||"",origem:x.origem||"",prazo:x.prazo||"",status:x.status||"Pendente",
         atividade:((p.cronograma||[]).find(z=>z.id===x.atividadeId)||{}).atividade||"",retornos:x.retornos||[]}))};
   })
@@ -3974,7 +4076,7 @@ const PortalNextAdmin=({cfg,setCfg,info,retornos,implantacoes=[]})=>{
   const lista=(retornos||[]).slice().sort((a,b)=>String(b.em).localeCompare(String(a.em)));
   return(<div className="fade" style={{padding:20,maxWidth:900}}>
     <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>🔗 Portal do Next01</div>
-    <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Uma página só para o Deivid. Ele vê as empresas em implantação do Next01 (evolução, horas e pendências), muda o status e escreve o que fez. Não vê valores, financeiro nem outros clientes.</div>
+    <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Uma página só para o Deivid. Ele vê todas as empresas em implantação (evolução, horas e pendências), e cada cliente novo que entrar na implantação aparece sozinho, muda o status e escreve o que fez. Não vê valores, financeiro nem outros clientes.</div>
     <Card style={{marginBottom:14}}>
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:10}}>
         <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13,color:C.cafe,fontWeight:600}}><input type="checkbox" checked={!!cfg.ativo} disabled={!cfg.token} onChange={e=>setCfg({...cfg,ativo:e.target.checked})}/>Portal ativo</label>
@@ -3992,7 +4094,7 @@ const PortalNextAdmin=({cfg,setCfg,info,retornos,implantacoes=[]})=>{
           <input type="text" value={senha} onChange={e=>setSenha(e.target.value)} placeholder={cfg.senhaHash?"Digite para trocar a senha":"Escolha uma senha"} style={{minWidth:220,padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
           <Btn sm onClick={salvarSenha}>Salvar senha</Btn>
         </div>
-        <div style={{fontSize:11,color:C.oliva,marginTop:10}}>{empresas.length} empresa(s) do Next01 publicadas{info.pub?` · atualizado em ${new Date(info.pub).toLocaleString("pt-BR")}`:""}. A página dele se atualiza sozinha quando você mexe nas implantações.</div>
+        <div style={{fontSize:11,color:C.oliva,marginTop:10}}>{empresas.length} empresa(s) em implantação publicadas{info.pub?` · atualizado em ${new Date(info.pub).toLocaleString("pt-BR")}`:""}. A página dele se atualiza sozinha quando você mexe nas implantações.</div>
         {info.erro&&<div style={{marginTop:8,padding:"8px 10px",background:"#FDECEA",color:C.vermelho,borderRadius:6,fontSize:12}}>Não consegui publicar: {info.erro}. Se for "permissão", as regras do Firebase precisam permitir o documento do portal. Me avise que eu explico.</div>}
       </>}
     </Card>
@@ -4075,7 +4177,7 @@ const PortalNext=({token})=>{
           <div><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Evolução do treinamento</div>
             <Barra l="Preparação" v={e.evolucao.preparacao}/><Barra l="Plano de treino" v={e.evolucao.treinamento}/><Barra l="Trilha do sistema" v={e.evolucao.trilha}/><Barra l="Linha do tempo" v={e.evolucao.cronograma}/></div>
           <div><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Tempo de execução</div>
-            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[["Previstas",e.horas.previstas>0?pnH(e.horas.previstas):"—"],["Realizadas",pnH(e.horas.realizadas)],["Saldo",e.horas.previstas>0?pnH(e.horas.saldo):"—"]].map(([l,v])=>(<div key={l} style={{background:C.linho,borderRadius:8,padding:"8px 12px",minWidth:80}}><div style={{fontSize:9,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:C.cafe}}>{v}</div></div>))}</div></div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[["Horas previstas",e.horas.previstas>0?fmtH(e.horas.previstas):"—"],["Horas utilizadas",fmtH(e.horas.realizadas)],["Saldo",e.horas.previstas>0?fmtH(e.horas.saldo):"—"]].map(([l,v])=>(<div key={l} style={{background:C.linho,borderRadius:8,padding:"8px 12px",minWidth:80}}><div style={{fontSize:9,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:C.cafe}}>{v}</div></div>))}</div></div>
         </div>
         <div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Pendências ({ps.length})</div>
         {ps.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhuma pendência com esses filtros. 👏</div>}
@@ -4116,10 +4218,12 @@ const fornGrupos=(finance=[],contas=[])=>{
     if(!porForn.has(k))porForn.set(k,{nome,compras:new Map()});
     const F=porForn.get(k);
     const desc=String(f.desc||f.descricao||"");
-    const m=desc.match(/\((\d+)\/(\d+)\)\s*$/);
-    const ck=f.compraId?"c:"+f.compraId:(m?"d:"+desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase():"avulso");
-    if(!F.compras.has(ck))F.compras.set(ck,{titulo:ck==="avulso"?"Lançamentos avulsos":desc.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim()||"Compra parcelada",parcelado:ck!=="avulso",itens:[]});
-    F.compras.get(ck).itens.push({id:f.id,contaTxt:[f.contaId,f.cartaoContaId].filter(Boolean).map(id=>(contas.find(c=>c.id===id)||{}).nome).filter((v,i,a)=>v&&a.indexOf(v)===i).join(" / "),desc,venc:f.dataVencimento||f.vencimento||f.date||"",valor:Number(f.value||f.valor||0),pago:!!f.pago,valorPago:f.pago?vef(f):0,dataPag:f.dataPagamento||"",num:m?Number(m[1]):f.numParcela||null,cartao:!!f.cartaoContaId});
+    const descBase=desc.replace(/(\s*[–-]\s*Saldo)+\s*$/i,"");
+    const ehSaldo=descBase!==desc;
+    const m=descBase.match(/\((\d+)\/(\d+)\)\s*$/);
+    const ck=f.compraId?"c:"+f.compraId:(m?"d:"+descBase.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase():"avulso");
+    if(!F.compras.has(ck))F.compras.set(ck,{titulo:ck==="avulso"?"Lançamentos avulsos":descBase.replace(/\s*\(\d+\/\d+\)\s*$/,"").trim()||"Compra parcelada",parcelado:ck!=="avulso",itens:[]});
+    F.compras.get(ck).itens.push({id:f.id,contaTxt:[f.contaId,f.cartaoContaId].filter(Boolean).map(id=>(contas.find(c=>c.id===id)||{}).nome).filter((v,i,a)=>v&&a.indexOf(v)===i).join(" / "),desc,venc:f.dataVencimento||f.vencimento||f.date||"",valor:(f.pagoParcial&&Number(f.valorPagoParc||f.valorPago)>0)?Number(f.valorPagoParc||f.valorPago):Number(f.value||f.valor||0),valorOrig:Number(f.value||f.valor||0),parcial:!!f.pagoParcial,saldoDe:ehSaldo,obs:String(f.obs||f.observacao||""),pago:!!f.pago,valorPago:f.pago?vef(f):0,dataPag:f.dataPagamento||"",num:m?Number(m[1]):f.numParcela||null,cartao:!!f.cartaoContaId});
   });
   return [...porForn.values()].map(F=>{
     const compras=[...F.compras.values()].map(c=>{
@@ -4220,7 +4324,7 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pa
           {c.itens.map((i,ix)=>{const atras=!i.pago&&i.venc&&i.venc<hojeS;return(
             <div key={i.id} style={{display:"flex",gap:8,fontSize:12,padding:"3px 0",borderBottom:`1px dashed ${C.linho}`,alignItems:"center"}}>
               <span style={{width:46,color:C.oliva}}>{c.parcelado?`${i.num||ix+1}/${c.itens.length}`:"•"}</span>
-              <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span>{i.contaTxt&&<span style={{color:C.oliva,fontSize:11}}> · 🏦 {i.contaTxt}</span>}</span>
+              <span style={{flex:1,color:C.cafe}}>{c.parcelado?"":i.desc} <span style={{color:atras?C.vermelho:C.oliva}}>{i.venc?`venc. ${fmtDate(i.venc)}`:""}</span>{i.contaTxt&&<span style={{color:C.oliva,fontSize:11}}> · 🏦 {i.contaTxt}</span>}{i.saldoDe&&<span style={{fontSize:10,color:C.dourado,fontWeight:700}}> · saldo restante</span>}{i.parcial&&<span style={{fontSize:10,color:C.dourado,fontWeight:700}}> · pagou parte (de {fmtBRL(i.valorOrig)}; o resto está na linha "saldo")</span>}{(c.parcelado&&i.desc)&&<span style={{display:"block",fontSize:11,color:C.oliva}}>📝 {i.desc}</span>}{i.obs&&<span style={{display:"block",fontSize:11,color:C.oliva}}>💬 {i.obs}</span>}</span>
               <b>{fmtBRL(i.valor)}</b>
               {setFinance&&<button title="Editar este lançamento" onClick={()=>{setVinc(null);setEd({id:i.id,clientName:F.nome==="Sem fornecedor"?"":F.nome,desc:i.desc,dataVencimento:i.venc,value:i.valor,pago:i.pago});}} style={{border:`1px solid ${C.areia}`,background:"#fff",borderRadius:6,cursor:"pointer",fontSize:12,padding:"1px 6px"}}>✏️</button>}
               <span style={{width:110,textAlign:"right",fontWeight:700,color:i.pago?C.verde:atras?C.vermelho:C.dourado}}>{i.pago?`✓ Pago${i.dataPag?" "+fmtDate(i.dataPag).slice(0,5):""}`:atras?"Vencida":"Em aberto"}</span>
@@ -5890,7 +5994,8 @@ const DADOS_CLI={consultoria:[],obras:[],projetosContinua:[],implantacoes:[]};
 const histClienteItens=(cliente,orders=[],finance=[])=>{
   const nm=normNome(cliente.name);
   const rec=finance.filter(f=>f.type==="receita"&&!f.isTransferencia);
-  const parcelasDe=(lista)=>lista.slice().sort((a,b)=>String(a.dataVencimento||a.date||"").localeCompare(String(b.dataVencimento||b.date||""))).map((f,i)=>({n:i+1,venc:f.dataVencimento||f.date||"",valor:Number(f.value||0),pago:f.pago?vef(f):0}));
+  const valParc=(f)=>(f.pagoParcial&&Number(f.valorPagoParc||f.valorPago)>0)?Number(f.valorPagoParc||f.valorPago):Number(f.value||0);
+  const parcelasDe=(lista)=>lista.slice().sort((a,b)=>String(a.dataVencimento||a.date||"").localeCompare(String(b.dataVencimento||b.date||""))).map((f,i)=>({n:i+1,venc:f.dataVencimento||f.date||"",valor:valParc(f),pago:f.pago?Math.min(vef(f),valParc(f)):0}));
   const itens=[];
   orders.filter(o=>normNome(o.client)===nm&&o.status!=="Cancelado").forEach(o=>{
     const nome=o.itens&&o.itens.length>0?o.itens.map(i=>`${i.qty>1?i.qty+"x ":""}${i.product}`).join(", "):(o.product||"Pedido");
@@ -5900,7 +6005,7 @@ const histClienteItens=(cliente,orders=[],finance=[])=>{
   (DADOS_CLI.consultoria||[]).filter(p=>p&&!p.orcamento&&p.status!=="Cancelado"&&normNome(p.clienteNome)===nm).forEach(p=>{
     const ids=new Set([p.financeiroId,...(p.atendimentos||[]).map(a=>a.financeiroId),...(p.medicoes||[]).filter(m=>m.status!=="Cancelado").map(m=>m.financeiroId),...(p.faturamentos||[]).map(x=>x.financeiroId)].filter(Boolean));
     const fs=rec.filter(f=>ids.has(f.id)||f.pedidoId===p.id);
-    const soma=fs.reduce((s,f)=>s+Number(f.value||0),0);
+    const soma=fs.reduce((s,f)=>s+valParc(f),0);
     itens.push({key:"c_"+p.id,area:"Consultoria",emp:String(p.empresaTerceira||((rots[p.id]||{}).proj||{}).nome||"").trim(),num:`Consultoria ${(rots[p.id]||{}).num||""}`.trim(),nome:p.servico||"Consultoria",total:Number(p.valor)>0?Number(p.valor):soma,data:p.dataInicio||"",parcelas:parcelasDe(fs)});
   });
   const obrasOrd=(DADOS_CLI.obras||[]).filter(o=>o&&o.status!=="Orçamento"&&o.status!=="Cancelada"&&o.status!=="Cancelado"&&o.status!=="Recusado").slice().sort((a,b)=>String(a.dataInicio||"").localeCompare(String(b.dataInicio||"")));
@@ -6566,6 +6671,7 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   const [novo,setNovo]=useState({amanha:"",lembrar:""});
   const ehHoje=dia===hjLocal();
   const [ed,setEd]=useState(null);
+  const [conv,setConv]=useState(null);
   const salvarEd=()=>{
     if(!String(ed.desc||"").trim()){alert("Informe a descrição.");return;}
     const orig=compromissos.find(x=>x.id===ed.id)||{};
@@ -6651,8 +6757,9 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
           <Sel label="Prioridade" value={ed.prioridade} onChange={v=>setEd(f=>({...f,prioridade:v}))} options={PRIORIDADES}/>
         </div>
       </div>
-      <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn><Btn onClick={salvarEd}>💾 Salvar</Btn></div>
+      <div style={{display:"flex",gap:8,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setConv(ed)}>📨 Enviar agendamento</Btn><Btn v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn><Btn onClick={salvarEd}>💾 Salvar</Btn></div>
     </Modal>}
+    {conv&&<ConviteAgenda comp={conv} onClose={()=>setConv(null)}/>}
   </div>);
 };
 
@@ -6663,6 +6770,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
   const [diaSel,setDiaSel]=useState(null);
   const [tab,setTab]=useState("calendario");
   const [visao,setVisao]=useState("mes");
+  const [convite,setConvite]=useState(null);
   const livreTxt=(s)=>{try{const r=jnResumoDia(jornada,compromissos,s);return r.dia.ativo?`${r.dia.semReuniao?"planejamento · ":""}livre ${jnFmtDur(r.livre)} de ${jnFmtDur(r.cap)}`:"dia livre 🤍";}catch(e){return "";}};
   const livreCor=(s)=>{try{const r=jnResumoDia(jornada,compromissos,s);return !r.dia.ativo?C.oliva:r.livre<=0?C.vermelho:r.livre<r.cap*0.3?C.dourado:C.verde;}catch(e){return C.oliva;}};
   const [dataRef,setDataRef]=useState(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;});
@@ -6968,6 +7076,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
                   }} style={{fontSize:10,padding:"2px 6px",border:`1px solid ${C.areia}`,borderRadius:3,color:C.cafe,background:"#fff"}}>
                     {STATUS_COMP.map(s=><option key={s}>{s}</option>)}
                   </select>
+                  <button title="Enviar agendamento ao cliente" onClick={()=>setConvite(c)} style={{fontSize:11,background:"none",border:"none",cursor:"pointer",color:C.oliva}}>📨</button>
                   <button onClick={()=>{setForm({...c});setModal("editComp");}} style={{fontSize:11,background:"none",border:"none",cursor:"pointer",color:C.oliva}}>✎</button>
                   <button onClick={()=>{if(window.confirm("Excluir?"))setCompromissos(prev=>prev.filter(x=>x.id!==c.id));}} style={{fontSize:11,background:"none",border:"none",cursor:"pointer",color:C.vermelho}}>✕</button>
                 </div>
@@ -7054,6 +7163,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
       </>}
 
       {/* Modal compromisso */}
+      {convite&&<ConviteAgenda comp={convite} onClose={()=>setConvite(null)}/>}
       {(modal==="comp"||modal==="editComp")&&<Modal title={modal==="editComp"?"Editar Compromisso":"Novo Compromisso"} onClose={()=>setModal(null)}>
         <div style={{display:"flex",flexDirection:"column",gap:12}}>
           <Inp label="Título" value={form.desc} onChange={v=>setForm(f=>({...f,desc:v}))} placeholder="Ex: Enviar encomenda, Reunião..."/>
@@ -7085,6 +7195,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
           </>}
         </div>
         <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}>
+          {modal==="editComp"&&<Btn v="ghost" onClick={()=>setConvite(form)}>📨 Enviar agendamento</Btn>}
           <Btn v="ghost" onClick={()=>setModal(null)}>Cancelar</Btn>
           <Btn onClick={saveComp}>Salvar</Btn>
         </div>
