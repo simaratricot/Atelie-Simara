@@ -110,7 +110,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v146 · 2026-12-02 ajustes-portal-horas-saldo";
+const APP_BUILD = "v148 · 2026-12-02 pacote-em-dias";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -3907,7 +3907,7 @@ const cvUTC=(data,min)=>{
 };
 const cvFmtHora=(min)=>{const m=((min%1440)+1440)%1440;return `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`;};
 const cvTexto=(c,o)=>{const x=cvDados(c);const d=new Date(c.data+"T12:00:00");return `Olá${o.para?`, ${o.para}`:""}! Segue o agendamento: ${c.desc} — ${JN_DIAS[d.getDay()]}, ${d.toLocaleDateString("pt-BR")}, das ${cvFmtHora(x.ini)} às ${cvFmtHora(x.fim)}.${o.local?` Local/link: ${o.local}.`:""} Para salvar na sua agenda: ${cvGoogle(c,o)}`;};
-const cvGoogle=(c,o)=>{const x=cvDados(c);const e=encodeURIComponent;return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${e(c.desc||"Agendamento")}&dates=${cvUTC(c.data,x.ini)}/${cvUTC(c.data,x.fim)}&details=${e(o.msg||"")}&location=${e(o.local||"")}`;};
+const cvGoogle=(c,o)=>{const x=cvDados(c);const e=encodeURIComponent;return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${e(String(c.desc||"Agendamento").slice(0,70))}&dates=${cvUTC(c.data,x.ini)}/${cvUTC(c.data,x.fim)}${o.local?`&location=${e(o.local)}`:""}`;};
 const cvIcs=(c,o)=>{
   const x=cvDados(c);const esc=s=>String(s||"").replace(/\\/g,"\\\\").replace(/;/g,"\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n");
   const agora=new Date();const p=n=>String(n).padStart(2,"0");
@@ -3997,6 +3997,43 @@ const ConviteAgenda=({comp,onClose})=>{
   </Modal>);
 };
 
+// ── pacote em DIAS de suporte (ex.: 15 dias, 2h por dia) ──
+const IsDiasPacote=({p,upd})=>{
+  const [data,setData]=useState(isHoje());const [obs,setObs]=useState("");
+  const dias=(p.diasSuporte||[]).slice().sort((a,b)=>String(a.data).localeCompare(String(b.data)));
+  const contr=Number(p.diasContratados)||0,usados=dias.length,saldo=contr-usados;
+  const add=()=>{if(!data)return;if(dias.some(d=>d.data===data)&&!window.confirm("Este dia já está registrado. Registrar de novo?"))return;upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),{id:uid(),data,obs:obs.trim()}]}));setObs("");};
+  const importar=()=>{const ex=new Set((p.diasSuporte||[]).map(d=>d.data));const novas=[...new Set((p.sessoes||[]).map(s=>s.data).filter(Boolean))].filter(d=>!ex.has(d));
+    if(!novas.length){alert("Todos os dias das sessões já estão aqui.");return;}
+    if(!window.confirm(`Trazer ${novas.length} dia(s) das sessões já lançadas?`))return;
+    upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),...novas.map(d=>({id:uid(),data:d,obs:""}))]}));};
+  const cartao=(rot,val,cl)=>(<div style={{background:C.linho,borderRadius:8,padding:"10px 12px"}}><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase"}}>{rot}</div><div style={{fontSize:15,fontWeight:700,color:cl||C.cafe,marginTop:3}}>{val}</div></div>);
+  return(<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,padding:"12px 14px",marginBottom:14}}>
+    <div style={{fontSize:14,fontWeight:700,color:C.cafe,marginBottom:2}}>📆 Pacote em dias (suporte)</div>
+    <div style={{fontSize:11,color:C.oliva,marginBottom:10}}>Para pacotes vendidos por dia (ex.: 15 dias, 2h por dia). Registre cada dia em que atendeu e o saldo de dias aparece para o Deivid.</div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginBottom:10}}>
+      <div><label style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase"}}>Dias contratados</label>
+        <input type="number" min="0" value={p.diasContratados||""} onChange={e=>{const v=e.target.value;upd(pp=>({...pp,diasContratados:v}));}} placeholder="Ex.: 15" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:14,boxSizing:"border-box",marginTop:3}}/></div>
+      <div><label style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase"}}>Horas por dia</label>
+        <input type="number" min="0" step="0.5" value={p.horasPorDia||""} onChange={e=>{const v=e.target.value;upd(pp=>({...pp,horasPorDia:v}));}} placeholder="Ex.: 2" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:14,boxSizing:"border-box",marginTop:3}}/></div>
+      {cartao("Dias usados",usados)}
+      {cartao("Saldo de dias",contr>0?saldo:"—",contr>0?(saldo<0?C.vermelho:C.verde):undefined)}
+    </div>
+    {contr>0&&Number(p.horasPorDia)>0&&<div style={{fontSize:11,color:C.oliva,marginBottom:8}}>{contr} dias × {fmtH(p.horasPorDia)} = {fmtH(contr*Number(p.horasPorDia))} no pacote.</div>}
+    <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"flex-end",marginBottom:8}}>
+      <div style={{minWidth:140}}><Inp label="Dia atendido" type="date" value={data} onChange={setData}/></div>
+      <div style={{flex:1,minWidth:160}}><Inp label="Observação (opcional)" value={obs} onChange={setObs} placeholder="Ex.: 6 chamados atendidos"/></div>
+      <Btn sm onClick={add}>+ Registrar dia</Btn>
+      {(p.sessoes||[]).length>0&&<Btn sm v="ghost" onClick={importar}>⬇ Trazer dias das sessões</Btn>}
+    </div>
+    {dias.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhum dia registrado ainda.</div>}
+    {dias.map((d,i)=>(<div key={d.id} style={{display:"flex",gap:8,alignItems:"center",fontSize:12,padding:"4px 0",borderBottom:`1px dashed ${C.linho}`}}>
+      <span style={{width:22,color:C.oliva}}>{i+1}.</span><span style={{width:84,fontWeight:600,color:C.cafe}}>{fmtDate(d.data)}</span><span style={{flex:1,color:C.oliva}}>{d.obs||""}</span>
+      <button onClick={()=>{if(window.confirm("Remover este dia do pacote?"))upd(pp=>({...pp,diasSuporte:(pp.diasSuporte||[]).filter(x=>x.id!==d.id)}));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho,fontSize:12}}>✕</button>
+    </div>))}
+  </div>);
+};
+
 // ═══ PORTAL NEXT01 (página do gestor do sistema: pendências das implantações) ═══
 const PORTAL_TOKEN=(()=>{try{return new URLSearchParams(location.search).get("portal")||"";}catch(e){return "";}})();
 const pnDoc=(token)=>db.collection("atelie").doc("portal_"+token);
@@ -4014,6 +4051,7 @@ const pnMontar=(imps)=>({
     const chk=isChecklistResultado(p);
     return {id:p.id,empresa:p.empresa||p.clienteNome||"",status:p.status||"",
       evolucao:{preparacao:chk==="🟢 Pronto para treinar"?100:chk==="🟡 Parcial"?50:0,treinamento:tr.pct,trilha:trl.pct,cronograma:cr.pct},
+      dias:{contratados:Number(p.diasContratados)||0,usados:(p.diasSuporte||[]).length,saldo:(Number(p.diasContratados)||0)-(p.diasSuporte||[]).length,horasPorDia:Number(p.horasPorDia)||0,lista:(p.diasSuporte||[]).map(d=>({data:d.data,obs:d.obs||""})).sort((a,b)=>String(a.data).localeCompare(String(b.data)))},
       horas:{previstas:Number(p.horasContratadas)||0,realizadas:hs.realizadas,saldo:(Number(p.horasContratadas)||0)-hs.realizadas},
       pendencias:(p.pendencias||[]).map(x=>({id:x.id,item:x.item||"",responsavel:x.responsavel||"",origem:x.origem||"",prazo:x.prazo||"",status:x.status||"Pendente",
         atividade:((p.cronograma||[]).find(z=>z.id===x.atividadeId)||{}).atividade||"",retornos:x.retornos||[]}))};
@@ -4179,6 +4217,13 @@ const PortalNext=({token})=>{
           <div><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Tempo de execução</div>
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[["Horas previstas",e.horas.previstas>0?fmtH(e.horas.previstas):"—"],["Horas utilizadas",fmtH(e.horas.realizadas)],["Saldo",e.horas.previstas>0?fmtH(e.horas.saldo):"—"]].map(([l,v])=>(<div key={l} style={{background:C.linho,borderRadius:8,padding:"8px 12px",minWidth:80}}><div style={{fontSize:9,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:C.cafe}}>{v}</div></div>))}</div></div>
         </div>
+        {e.dias&&e.dias.contratados>0&&<div style={{background:C.linho,borderRadius:8,padding:"10px 12px",marginBottom:12}}>
+          <div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Pacote em dias de suporte</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:6}}>{[["Contratados",e.dias.contratados,C.cafe],["Usados",e.dias.usados,C.cafe],["Saldo de dias",e.dias.saldo,e.dias.saldo<0?C.vermelho:C.verde]].map(([l,v,cl])=>(<div key={l} style={{background:"#fff",borderRadius:8,padding:"8px 12px",minWidth:90}}><div style={{fontSize:9,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:18,fontWeight:700,color:cl}}>{v}</div></div>))}</div>
+          {e.dias.horasPorDia>0&&<div style={{fontSize:11,color:C.oliva,marginBottom:4}}>{fmtH(e.dias.horasPorDia)} de atendimento por dia</div>}
+          {e.dias.lista.length>0&&<div onClick={()=>setAberto(a=>({...a,["d"+e.id]:!a["d"+e.id]}))} style={{fontSize:11,color:C.verde,cursor:"pointer"}}>{aberto["d"+e.id]?"▾ ocultar dias atendidos":`▸ ver dias atendidos (${e.dias.lista.length})`}</div>}
+          {aberto["d"+e.id]&&e.dias.lista.map((d,i)=>(<div key={i} style={{fontSize:12,color:C.cafe,padding:"2px 0"}}>{i+1}. <b>{fmtDate(d.data)}</b>{d.obs?` — ${d.obs}`:""}</div>))}
+        </div>}
         <div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase",marginBottom:6}}>Pendências ({ps.length})</div>
         {ps.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhuma pendência com esses filtros. 👏</div>}
         {ps.map(x=>{const atras=x.status!=="Concluída"&&x.prazo&&x.prazo<today;const ult=x.hist[x.hist.length-1];const ab=aberto[x.id];return(
@@ -11726,6 +11771,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
         {cartao("Saldo do contrato",contratadas>0?fmtH(saldoContrato):"—",contratadas>0?(saldoContrato<0?C.vermelho:C.verde):undefined)}
         {cartao("Sessões",r.total)}
       </div>
+      <IsDiasPacote p={p} upd={upd}/>
       <Divider label="Distribuição das horas por categoria"/>
       {IS_CATEGORIA_HORA.map(c=>(
         <div key={c} style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
