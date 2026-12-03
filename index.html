@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v152 · 2026-12-03 projetos-orcamento";
+const APP_BUILD = "v154 · 2026-12-03 divisao-receitas-cofres";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5128,13 +5128,14 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               setForm(f=>({...f,projetoItemId:id,
                 desc:f.desc||(it?`${it.item}${it.status==="Trocado por outro modelo"&&it.modeloTroca?` — ${it.modeloTroca}`:it.modelo?` — ${it.modelo}`:""}`:f.desc),
                 clientName:f.clientName||(it&&it.fornecedor)||"",
+                tipoNegocio:it&&(it.destino==="Consultoria"||it.destino==="Artesanato")?it.destino:f.tipoNegocio,
                 value:(Number(f.value)||0)>0?f.value:(it?(Number(it.qtd)||1)*(Number(it.valorUnit)||0):f.value)}));
             };
             return <div style={{background:"#F4EFE6",borderRadius:6,padding:"12px",display:"flex",flexDirection:"column",gap:10}}>
               <Sel label="✧ Vincular a Projetos & Sonhos (opcional)" value={form.projetoId||""} onChange={v=>setForm(f=>({...f,projetoId:v,projetoItemId:""}))}
                 options={[{v:"",l:"Não vincular"},...projects.filter(p=>p.status!=="Concluído"||p.id===form.projetoId).map(p=>({v:p.id,l:p.nome+(p.status==="Concluído"?" (concluído)":"")}))]}/>
               {pj&&<Sel label="Item da lista de compras" value={form.projetoItemId||""} onChange={escolherItem}
-                options={[{v:"",l:itens.length?"Outro gasto do projeto (sem item)":"Projeto sem lista — conta como outro gasto"},...itens.map(it=>({v:it.id,l:`${it.item}${it.modelo?` · ${it.modelo}`:""} — orçado ${fmtBRL((Number(it.qtd)||1)*(Number(it.valorUnit)||0))}${it.status&&it.status!=="A comprar"?` (${it.status.toLowerCase()})`:""}`}))]}/>}
+                options={[{v:"",l:itens.length?"Outro gasto do projeto (sem item)":"Projeto sem lista — conta como outro gasto"},...itens.map(it=>({v:it.id,l:`${it.item}${it.modelo?` · ${it.modelo}`:""} — orçado ${fmtBRL((Number(it.qtd)||1)*(Number(it.valorUnit)||0))}${it.status&&it.status!=="A comprar"?` (${it.status.toLowerCase()})`:""}${it.destino?` · ${it.destino==="Dividido"?`dividido ${Math.round(pjPct(it)*100)}/${100-Math.round(pjPct(it)*100)}`:it.destino.toLowerCase()}`:""}`}))]}/>}
               {pj&&<div style={{fontSize:10,color:C.oliva}}>Este valor entra como <b>realizado</b> no projeto, para comparar com o orçado. {form.projetoItemId?"Se o item estiver “A comprar”, ele passa para “Comprado”.":""}</div>}
             </div>;
           })()}
@@ -13303,6 +13304,57 @@ const pjResumo=(p,finance)=>{
   return {itens,previsto,realizado,pago,aPagar:realizado-pago,lancs,prevComprados,faltaComprar};
 };
 
+// Destino de cada item: Consultoria, Artesanato ou Dividido (% para cada frente).
+// Serve pra saber quanto do investimento é de cada negócio e analisar o retorno.
+const PJ_DESTINOS=["Consultoria","Artesanato","Dividido"];
+const pjPct=(it)=>{ // fração que é da Consultoria (0 a 1)
+  const d=it&&it.destino;
+  if(d==="Consultoria")return 1;
+  if(d==="Artesanato")return 0;
+  const v=it&&it.pctConsultoria;
+  const n=Number(v);
+  return v!==undefined&&v!==null&&v!==""&&isFinite(n)?Math.min(100,Math.max(0,n))/100:0.5;
+};
+const pjDestinoTxt=(it)=>{
+  if(!it||!it.destino)return"Destino não definido (conta 50/50)";
+  if(it.destino!=="Dividido")return it.destino;
+  const c=Math.round(pjPct(it)*100);
+  return `Dividido · ${c}% Consultoria · ${100-c}% Artesanato`;
+};
+const pjMes=(f)=>String((f&&(f.dataPagamento||f.dataVencimento||f.date))||"").slice(0,7);
+const pjMesHoje=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;};
+const pjMesTxt=(m)=>{if(!m)return"—";const [y,mo]=m.split("-");return `${["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][Number(mo)-1]}/${y}`;};
+const pjMesesEntre=(a,b)=>{const r=[];if(!a||!b||a>b)return r;let [y,mo]=a.split("-").map(Number);const [yb,mb]=b.split("-").map(Number);while((y<yb||(y===yb&&mo<=mb))&&r.length<240){r.push(`${y}-${String(mo).padStart(2,"0")}`);mo++;if(mo>12){mo=1;y++;}}return r;};
+const pjSomaMeses=(m,n)=>{let [y,mo]=m.split("-").map(Number);mo+=n;while(mo>12){mo-=12;y++;}return `${y}-${String(mo).padStart(2,"0")}`;};
+// Investimento por frente: orçado (lista) e realizado (contas vinculadas).
+// Conta vinculada a um item segue o destino do item; "outros gastos" seguem a frente do lançamento (Pessoal/Obras = 50/50).
+const pjInvest=(p,finance)=>{
+  const itens=(p&&p.itens)||[];
+  const byId={};itens.forEach(it=>{byId[it.id]=it;});
+  let oC=0,oA=0,rC=0,rA=0;const meses=[];
+  itens.forEach(it=>{const v=pjItemPrev(it);const k=pjPct(it);oC+=v*k;oA+=v*(1-k);});
+  pjLancs(finance,p&&p.id).forEach(f=>{
+    const v=vef(f);const it=byId[f.projetoItemId];
+    const k=it?pjPct(it):(f.tipoNegocio==="Consultoria"?1:f.tipoNegocio==="Artesanato"?0:0.5);
+    rC+=v*k;rA+=v*(1-k);meses.push(pjMes(f));
+  });
+  return {oC,oA,rC,rA,primeiroMes:meses.filter(Boolean).sort()[0]||""};
+};
+// Resultado de caixa da frente por mês: receitas recebidas − despesas pagas.
+// Ficam de fora: gastos vinculados a projetos (são investimento), transferências e retiradas/pró-labore.
+const pjResultadoMensal=(finance,frente,desde,ate)=>{
+  const m={};
+  (finance||[]).forEach(f=>{
+    if(!f||!f.pago||f.isTransferencia)return;
+    if((f.tipoNegocio||"Artesanato")!==frente)return;
+    if(f.type==="despesa"&&(f.projetoId||f.retiradaPessoal))return;
+    if(f.type!=="despesa"&&f.type!=="receita")return;
+    const mes=pjMes(f);if(!mes||mes<desde||mes>ate)return;
+    m[mes]=(m[mes]||0)+(f.type==="receita"?vef(f):-vef(f));
+  });
+  return m;
+};
+
 const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}) => {
   const [modal,setModal]=useState(null);
   const [form,setForm]=useState({nome:"",status:"Em andamento",nota:"",link:"",fotos:[]});
@@ -13315,10 +13367,11 @@ const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}
   const formasPag=[...new Set([...(config.pagamentos||[]),"PIX","Dinheiro","Cartão de crédito","Cartão de débito","Boleto","Transferência"])];
   const fornecedores=[...new Set((clients||[]).filter(c=>c&&(c.tipo||"cliente")==="fornecedor").map(c=>c.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const updProj=(id,fn)=>setProjects(prev=>prev.map(x=>x.id===id?fn(x):x));
-  const novoItem=()=>setItemForm({item:"",modelo:"",fornecedor:"",qtd:1,valorUnit:0,formaPagamento:"PIX",status:"A comprar",modeloTroca:"",link:"",obs:""});
+  const novoItem=()=>setItemForm({item:"",modelo:"",fornecedor:"",qtd:1,valorUnit:0,formaPagamento:"PIX",status:"A comprar",modeloTroca:"",link:"",obs:"",destino:"Dividido",pctConsultoria:50});
   const salvarItem=()=>{
     if(!String(itemForm.item||"").trim()){alert("Informe o item.");return;}
     const dados={...itemForm,item:itemForm.item.trim(),qtd:Number(itemForm.qtd)||1,valorUnit:Number(itemForm.valorUnit)||0};
+    if(dados.destino==="Dividido")dados.pctConsultoria=Math.round(pjPct(dados)*100);
     updProj(sel.id,p=>({...p,itens:dados.id?(p.itens||[]).map(it=>it.id===dados.id?dados:it):[...(p.itens||[]),{...dados,id:uid()}]}));
     setItemForm(null);showSavedGlobal("Item salvo!");
   };
@@ -13403,6 +13456,7 @@ const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}
                       {it.fornecedor&&<>{it.modelo?" · ":""}🏪 {it.fornecedor}</>}
                       {it.formaPagamento&&<> · 💳 {it.formaPagamento}</>}
                     </div>
+                    <div style={{display:"inline-block",fontSize:10,fontWeight:700,marginTop:4,padding:"2px 8px",borderRadius:10,background:it.destino==="Consultoria"?"#E4E9F2":it.destino==="Artesanato"?"#F3E6EC":it.destino?"#EFE9DC":"#FBEAEA",color:it.destino==="Consultoria"?"#3E5478":it.destino==="Artesanato"?"#8A4A66":it.destino?"#7A5C3E":C.vermelho}}>🏷 {pjDestinoTxt(it)}</div>
                     {it.obs&&<div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginTop:2}}>{it.obs}</div>}
                     {it.link&&<a href={it.link} target="_blank" rel="noreferrer" style={{fontSize:11,color:C.dourado,textDecoration:"underline"}}>🔗 ver produto</a>}
                   </div>
@@ -13426,6 +13480,74 @@ const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}
           })}
         </div>
 
+        {(()=>{
+          const inv=pjInvest(sel,finance);
+          const hm=pjMesHoje();
+          const inicio=sel.inicioRetorno||inv.primeiroMes||hm;
+          const meses=pjMesesEntre(inicio,hm);
+          const frentes=[["Consultoria",inv.rC,inv.oC,"#3E5478"],["Artesanato",inv.rA,inv.oA,"#8A4A66"]].map(([nome,real,orc,cor])=>{
+            const base=real>0.005?real:orc;
+            const mm=pjResultadoMensal(finance,nome,inicio,hm);
+            let ac=0,pagouEm="";
+            const linhas=meses.map(m=>{const v=mm[m]||0;ac+=v;if(!pagouEm&&base>0&&ac>=base-0.005)pagouEm=m;return{m,v,ac};});
+            const media=meses.length?ac/meses.length:0;
+            let previsao="";
+            if(!pagouEm&&base>0&&media>0)previsao=pjSomaMeses(hm,Math.ceil((base-ac)/media));
+            return{nome,cor,real,orc,base,usaOrc:!(real>0.005),ac,pagouEm,media,previsao,linhas,cob:base>0?ac/base:0};
+          });
+          const temInv=frentes.some(f=>f.base>0);
+          const pagas=frentes.filter(f=>f.pagouEm).sort((a,b)=>a.pagouEm<b.pagouEm?-1:1);
+          const melhor=pagas[0]||[...frentes].filter(f=>f.base>0).sort((a,b)=>b.cob-a.cob)[0];
+          const mesesComp=meses.length;
+          return <Card style={{padding:16,marginTop:16}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:10}}>
+              <div style={{fontSize:15,fontWeight:700,color:C.cafe}}>📈 Retorno do investimento por negócio</div>
+              <label style={{fontSize:11,color:C.oliva,display:"flex",alignItems:"center",gap:6}}>Contar retorno a partir de
+                <input type="month" value={inicio} onChange={e=>updProj(sel.id,x=>({...x,inicioRetorno:e.target.value}))} style={{fontSize:12,padding:"4px 6px",border:`1px solid ${C.areia}`,borderRadius:4,background:C.branco,color:C.cafe}}/>
+              </label>
+            </div>
+            {!temInv?<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Cadastre os itens com o destino (Consultoria, Artesanato ou Dividido) para ver o investimento de cada negócio.</div>:<>
+            <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+              {frentes.map(f=>(
+                <div key={f.nome} style={{flex:"1 1 260px",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${f.cor}`,borderRadius:6,padding:"10px 12px",background:C.branco}}>
+                  <div style={{display:"flex",justifyContent:"space-between",gap:6}}><b style={{color:f.cor,fontSize:13}}>{f.nome==="Artesanato"?"Loja de artesanato":"Consultoria"}</b>{melhor&&melhor.nome===f.nome&&frentes.filter(x=>x.base>0).length>1&&<span style={{fontSize:10,fontWeight:700,color:"#2E6B2E"}}>🏆 {f.pagouEm?"retorno mais rápido":"maior cobertura até agora"}</span>}</div>
+                  <div style={{fontSize:11,color:C.oliva,marginTop:4,lineHeight:1.7}}>
+                    Investimento: <b style={{color:C.cafe}}>{fmtBRL(f.base)}</b> {f.usaOrc?<i>(orçado — sem compras lançadas)</i>:<span>(realizado · orçado {fmtBRL(f.orc)})</span>}<br/>
+                    Resultado acumulado: <b style={{color:f.ac>=0?"#2E6B2E":C.vermelho}}>{fmtBRL(f.ac)}</b> em {mesesComp} {mesesComp===1?"mês":"meses"} · média {fmtBRL(f.media)}/mês
+                  </div>
+                  {f.base>0&&<>
+                    <div style={{height:8,background:C.linho,borderRadius:4,overflow:"hidden",margin:"8px 0 4px"}}><div style={{height:"100%",width:`${Math.max(0,Math.min(100,f.cob*100))}%`,background:f.cor}}/></div>
+                    <div style={{fontSize:12,fontWeight:700,color:f.pagouEm?"#2E6B2E":C.cafe}}>
+                      {f.pagouEm?`✓ Investimento coberto em ${pjMesTxt(f.pagouEm)} (${pjMesesEntre(inicio,f.pagouEm).length} ${pjMesesEntre(inicio,f.pagouEm).length===1?"mês":"meses"})`
+                        :`${Math.max(0,Math.round(f.cob*100))}% coberto · faltam ${fmtBRL(Math.max(0,f.base-f.ac))}`}
+                    </div>
+                    {!f.pagouEm&&<div style={{fontSize:10,color:C.oliva,marginTop:2}}>{f.previsao?`No ritmo atual, cobre por volta de ${pjMesTxt(f.previsao)}`:"Sem resultado positivo no período para prever a cobertura"}</div>}
+                  </>}
+                </div>
+              ))}
+            </div>
+            {meses.length>0&&<div style={{overflowX:"auto",marginTop:12}}>
+              <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,color:C.cafe}}>
+                <thead><tr style={{background:C.linho}}>
+                  <th style={{textAlign:"left",padding:"5px 8px"}}>Mês</th>
+                  {frentes.map(f=><React.Fragment key={f.nome}><th style={{textAlign:"right",padding:"5px 8px",color:f.cor}}>{f.nome} no mês</th><th style={{textAlign:"right",padding:"5px 8px",color:f.cor}}>Acumulado</th></React.Fragment>)}
+                </tr></thead>
+                <tbody>{meses.map((m,i)=><tr key={m} style={{borderTop:`1px solid ${C.linho}`}}>
+                  <td style={{padding:"4px 8px"}}>{pjMesTxt(m)}</td>
+                  {frentes.map(f=>{const l=f.linhas[i];const virou=f.pagouEm===m;return <React.Fragment key={f.nome}>
+                    <td style={{textAlign:"right",padding:"4px 8px",color:l.v<0?C.vermelho:C.cafe}}>{fmtBRL(l.v)}</td>
+                    <td style={{textAlign:"right",padding:"4px 8px",fontWeight:virou?700:400,color:virou?"#2E6B2E":C.cafe}}>{fmtBRL(l.ac)}{virou?" ✓":""}</td>
+                  </React.Fragment>;})}
+                </tr>)}</tbody>
+              </table>
+            </div>}
+            <div style={{fontSize:10,color:C.oliva,marginTop:8,lineHeight:1.5}}>
+              Resultado do mês = receitas recebidas − despesas pagas da frente (pela data de pagamento). Ficam de fora os gastos vinculados a projetos (são o investimento), as transferências e as retiradas/pró-labore. Itens “Dividido” entram no investimento de cada negócio pelo percentual; gastos sem item seguem a frente do lançamento.
+            </div>
+            </>}
+          </Card>;
+        })()}
+
         {outros.length>0&&<Card style={{padding:14,marginTop:12,background:"#FBF8F3"}}>
           <div style={{display:"flex",justifyContent:"space-between",fontSize:13,fontWeight:700,color:C.cafe}}><span>Outros gastos do projeto (sem item da lista)</span><span>{fmtBRL(outros.reduce((a,f)=>a+vef(f),0))}</span></div>
           <div style={{marginTop:6}}>{outros.map(linhaLanc)}</div>
@@ -13444,6 +13566,11 @@ const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}
             <div style={{fontSize:12,color:C.oliva,marginTop:-4}}>Total orçado deste item: <b style={{color:C.cafe}}>{fmtBRL((Number(itemForm.qtd)||1)*(Number(itemForm.valorUnit)||0))}</b></div>
             <Inp label="Forma de pagamento" value={itemForm.formaPagamento} onChange={v=>setItemForm(f=>({...f,formaPagamento:v}))} list="pj-pag" placeholder="Ex: PIX, cartão em 3x..."/>
             <datalist id="pj-pag">{formasPag.map(n=><option key={n} value={n}/>)}</datalist>
+            <Sel label="Destino (para qual negócio)" value={itemForm.destino||""} onChange={v=>setItemForm(f=>({...f,destino:v,pctConsultoria:f.pctConsultoria??50}))} options={[...(itemForm.destino?[]:[{v:"",l:"Escolha…"}]),{v:"Consultoria",l:"Consultoria (100%)"},{v:"Artesanato",l:"Loja de artesanato (100%)"},{v:"Dividido",l:"Dividido entre os dois"}]}/>
+            {itemForm.destino==="Dividido"&&<div style={{display:"flex",gap:10,alignItems:"flex-end"}}>
+              <div style={{flex:1}}><Inp label="% Consultoria" type="number" value={itemForm.pctConsultoria} onChange={v=>setItemForm(f=>({...f,pctConsultoria:v}))}/></div>
+              <div style={{flex:1,fontSize:12,color:C.oliva,paddingBottom:10}}>Artesanato: <b style={{color:C.cafe}}>{100-Math.round(pjPct({...itemForm})*100)}%</b><div style={{fontSize:10}}>Ex.: 50 = meio a meio</div></div>
+            </div>}
             <Sel label="Situação" value={itemForm.status} onChange={v=>setItemForm(f=>({...f,status:v}))} options={PJ_ITEM_STATUS}/>
             {itemForm.status==="Trocado por outro modelo"&&<Inp label="Trocado por qual modelo?" value={itemForm.modeloTroca} onChange={v=>setItemForm(f=>({...f,modeloTroca:v}))} placeholder="Modelo que você comprou no lugar"/>}
             <Inp label="Link do produto (opcional)" value={itemForm.link} onChange={v=>setItemForm(f=>({...f,link:v}))} placeholder="https://..."/>
@@ -13788,7 +13915,16 @@ const RelVendas = ({linha,finance=[],orders=[],consultoria=[],projetosContinua=[
     </div>);
 };
 
-const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],personalDespesas=[]}) => {
+// ─── DIVISÃO DAS RECEITAS (cofres) ────────────────────────────────────────────
+// Referência da Simara: de cada recebimento, 55% despesas · 10% investimentos · 35% para ela.
+// A divisão é feita À MÃO (transferências para os cofres dos bancos); o app só mostra o resumo:
+// quanto entrou no período x quanto foi transferido para cada cofre, ao lado da referência.
+const DIV_PARTES=[{k:"despesas",l:"Despesas",cor:"#8B6B55",ic:"🧾"},{k:"investimentos",l:"Investimentos",cor:"#4A5E32",ic:"🌱"},{k:"voce",l:"Para você",cor:"#B08D57",ic:"💛"}];
+const DIV_PADRAO={pct:{despesas:55,investimentos:10,voce:35},contas:{despesas:[],investimentos:[],voce:[]}};
+const divCfgDe=(config)=>{const d=(config&&config.divisaoReceitas)||{};return{pct:{...DIV_PADRAO.pct,...(d.pct||{})},contas:{...DIV_PADRAO.contas,...(d.contas||{})}};};
+
+const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],personalDespesas=[],config={},setConfig}) => {
+  const [cofreCfg,setCofreCfg]=useState(false);
   const [per,setPer]=useState("geral");
   const [mes,setMes]=useState(today.slice(0,7));
   const [ano,setAno]=useState(today.slice(0,4));
@@ -13921,6 +14057,101 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
           ))}
         </div>
       </Card>
+
+      {(()=>{
+        const dv=divCfgDe(config);
+        const salvarDiv=(novo)=>{if(setConfig)setConfig(prev=>({...prev,divisaoReceitas:novo}));};
+        const contasCofre=(contas||[]).filter(c=>c&&c.tipo!=="Cartão de crédito");
+        const idsDe=(k)=>new Set(dv.contas[k]||[]);
+        const todosCofres=new Set(DIV_PARTES.flatMap(pt=>dv.contas[pt.k]||[]));
+        // o que entrou dos negócios no período (Consultoria, Artesanato, Obras) — já recebido; Pessoal e transferências ficam fora
+        const entrou=financePer.filter(f=>f.type==="receita"&&f.pago&&!f.isTransferencia&&(f.tipoNegocio||"Artesanato")!=="Pessoal").reduce((a,f)=>a+vef(f),0);
+        // transferências de outras contas PARA o cofre (entre cofres não conta duas vezes: só conta o que veio de fora dos cofres)
+        const transfs=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="receita"&&inPerFin(f));
+        const origemDe=(t)=>{
+          const nome=String(t.desc||"").split("←")[1];
+          const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
+          if(c)return c.id;
+          const par=(finance||[]).find(x=>x&&x.isTransferencia&&x.type==="despesa"&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
+          return par?par.contaId:"";
+        };
+        const destinoDe=(t)=>{
+          const nome=String(t.desc||"").split("→")[1];
+          const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
+          if(c)return c.id;
+          const par=(finance||[]).find(x=>x&&x.isTransferencia&&x.type==="receita"&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
+          return par?par.contaId:"";
+        };
+        const partes=DIV_PARTES.map(pt=>{
+          const ids=idsDe(pt.k);
+          const lista=transfs.filter(t=>ids.has(t.contaId)&&!ids.has(origemDe(t)));
+          // remanejado deste cofre para o cofre de OUTRA parte (sai daqui; já conta lá)
+          const saidas=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="despesa"&&inPerFin(f)&&ids.has(f.contaId)&&(()=>{const d=destinoDe(f);return d&&todosCofres.has(d)&&!ids.has(d);})());
+          const enviado=lista.reduce((a,t)=>a+Number(t.value||0),0)-saidas.reduce((a,t)=>a+Number(t.value||0),0);
+          const pctRef=Number(dv.pct[pt.k])||0;
+          const ref=entrou*pctRef/100;
+          const saldo=(contas||[]).filter(c=>ids.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
+          return{...pt,ids,enviado,pctRef,ref,pctReal:entrou>0?enviado/entrou*100:0,dif:enviado-ref,saldo,qtd:lista.length};
+        });
+        const somaPct=DIV_PARTES.reduce((a,pt)=>a+(Number(dv.pct[pt.k])||0),0);
+        const semCofre=DIV_PARTES.every(pt=>!(dv.contas[pt.k]||[]).length);
+        const naoSeparado=entrou-partes.reduce((a,x)=>a+x.enviado,0);
+        return <Card style={{marginBottom:14}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap",marginBottom:4}}>
+            <h3 style={{fontSize:14}}>Divisão das receitas {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
+            <Btn sm v="ghost" onClick={()=>setCofreCfg(v=>!v)}>{cofreCfg?"Fechar ajustes":"⚙ Cofres e percentuais"}</Btn>
+          </div>
+          <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:12}}>Sua referência: {DIV_PARTES.map(pt=>`${dv.pct[pt.k]}% ${pt.l.toLowerCase()}`).join(" · ")}. Aqui é só o resumo das transferências que você fez para os cofres — nada é dividido automaticamente.</div>
+
+          {cofreCfg&&<div style={{background:C.linho,borderRadius:8,padding:12,marginBottom:12}}>
+            <div style={{fontSize:11,color:C.cafe,marginBottom:8}}>Marque qual conta (cofre) é de cada parte. Os cofres precisam estar cadastrados em <b>Financeiro → Contas Bancárias</b>.</div>
+            <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+              {DIV_PARTES.map(pt=>(
+                <div key={pt.k} style={{flex:"1 1 200px",background:C.branco,borderRadius:6,padding:10,borderTop:`3px solid ${pt.cor}`}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                    <b style={{fontSize:12,color:pt.cor}}>{pt.ic} {pt.l}</b>
+                    <span style={{fontSize:11}}><input type="number" value={dv.pct[pt.k]} onChange={e=>salvarDiv({...dv,pct:{...dv.pct,[pt.k]:e.target.value===""?"":Number(e.target.value)}})} style={{width:52,fontSize:12,padding:"2px 4px",border:`1px solid ${C.areia}`,borderRadius:4,textAlign:"right"}}/> %</span>
+                  </div>
+                  {contasCofre.length===0&&<div style={{fontSize:10,color:C.oliva}}>Nenhuma conta cadastrada.</div>}
+                  {contasCofre.map(c=>{const marcado=(dv.contas[pt.k]||[]).includes(c.id);const outra=!marcado&&todosCofres.has(c.id);return(
+                    <label key={c.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:outra?C.oliva:C.cafe,padding:"2px 0",cursor:outra?"not-allowed":"pointer",opacity:outra?0.5:1}}>
+                      <input type="checkbox" checked={marcado} disabled={outra} onChange={()=>salvarDiv({...dv,contas:{...dv.contas,[pt.k]:marcado?(dv.contas[pt.k]||[]).filter(x=>x!==c.id):[...(dv.contas[pt.k]||[]),c.id]}})}/>
+                      {c.nome}{c.tipo?<span style={{color:C.oliva}}> · {c.tipo}</span>:""}
+                    </label>);})}
+                </div>
+              ))}
+            </div>
+            {Math.round(somaPct)!==100&&<div style={{fontSize:11,color:C.vermelho,marginTop:8}}>⚠ Os percentuais somam {somaPct}% — o normal é somar 100%.</div>}
+          </div>}
+
+          {semCofre?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Para ver o resumo, clique em <b>⚙ Cofres e percentuais</b> e marque qual conta é o cofre de cada parte.</div>:<>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 0 10px"}}><span style={{color:C.oliva}}>Entrou dos negócios (recebido)</span><b>{fmtBRL(entrou)}</b></div>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+            {partes.map(x=>{const perto=Math.abs(x.pctReal-x.pctRef)<=3;return(
+              <div key={x.k} style={{flex:"1 1 200px",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${x.cor}`,borderRadius:8,padding:"10px 12px"}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+                  <b style={{fontSize:12,color:x.cor,textTransform:"uppercase",letterSpacing:"0.5px"}}>{x.ic} {x.l}</b>
+                  <span style={{fontSize:16,fontFamily:"'Playfair Display',serif",fontWeight:700,color:entrou>0?(perto?"#2E6B2E":C.cafe):C.oliva}}>{entrou>0?`${Math.round(x.pctReal)}%`:"—"}</span>
+                </div>
+                <div style={{fontSize:10,color:C.oliva,textAlign:"right",marginTop:-2}}>referência {x.pctRef}%</div>
+                <div style={{height:6,background:C.linho,borderRadius:3,overflow:"hidden",margin:"6px 0",position:"relative"}}>
+                  <div style={{height:"100%",width:`${Math.min(100,x.pctReal)}%`,background:x.cor}}/>
+                  <div style={{position:"absolute",top:0,bottom:0,left:`${Math.min(100,x.pctRef)}%`,width:2,background:C.cafe}}/>
+                </div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Transferido</span><b>{fmtBRL(x.enviado)}</b></div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Pela referência</span><span>{fmtBRL(x.ref)}</span></div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"2px 0",color:Math.abs(x.dif)<0.005?C.oliva:x.dif>0?"#2E6B2E":C.vermelho}}><span>{Math.abs(x.dif)<0.005?"Igual à referência":x.dif>0?"Acima da referência":"Abaixo da referência"}</span><span>{Math.abs(x.dif)<0.005?"":fmtBRL(Math.abs(x.dif))}</span></div>
+                <div style={{fontSize:10,color:C.oliva,borderTop:`1px solid ${C.linho}`,marginTop:4,paddingTop:4}}>{x.qtd} transferência(s) · saldo hoje no cofre: <b style={{color:C.cafe}}>{fmtBRL(x.saldo)}</b></div>
+                {x.ids.size===0&&<div style={{fontSize:10,color:C.vermelho,marginTop:2}}>Nenhum cofre marcado para esta parte.</div>}
+              </div>);})}
+          </div>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginTop:10,padding:"8px 10px",background:C.linho,borderRadius:6}}>
+            <span style={{color:C.oliva}}>{naoSeparado>=0?"Ainda não separado para os cofres (ficou na conta de entrada)":"Transferido a mais do que entrou no período (veio de saldo anterior)"}</span><b style={{color:C.cafe}}>{fmtBRL(Math.abs(naoSeparado))}</b>
+          </div>
+          <div style={{fontSize:10,color:C.oliva,marginTop:6,lineHeight:1.5}}>Transferido = o que entrou no cofre vindo de outra conta (Financeiro → Contas Bancárias → Transferir), pela data da transferência. Se você remanejar de um cofre para outro, o valor sai de um e entra no outro. Pagamentos feitos direto do cofre não diminuem o transferido. Receitas do Pessoal não entram no “Entrou”.</div>
+          </>}
+        </Card>;
+      })()}
 
       <Card style={{marginBottom:14}}>
         <h3 style={{fontSize:14,marginBottom:4}}>Conta pessoal {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
@@ -16806,7 +17037,7 @@ function App() {
           {view==="diario"       &&<Diario cartas={cartas} setCartas={setCartas} volumes={volumes} setVolumes={setVolumes}/>}
           {view==="orcamento"   &&<Orcamento config={config} stockSup={stockSup}/>}
           {view==="projects"    &&<Projects projects={projects} setProjects={setProjects} finance={finance} config={config} clients={clients} setView={setView}/>}
-          {view==="reports"     &&<Reports orders={orders} products={products} finance={finance} clients={clients} contas={contas} personalReceitas={personalReceitas} personalDespesas={personalDespesas}/>}
+          {view==="reports"     &&<Reports orders={orders} products={products} finance={finance} clients={clients} contas={contas} personalReceitas={personalReceitas} personalDespesas={personalDespesas} config={config} setConfig={setConfig}/>}
           {view==="cfg_empresas" &&<Config initialTab="empresas" esconderAbas config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cfg_backup" &&<Config initialTab="backup" esconderAbas config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
         </div>
