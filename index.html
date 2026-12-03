@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v151 · 2026-12-02 duracao-atendimento";
+const APP_BUILD = "v152 · 2026-12-03 projetos-orcamento";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -4412,7 +4412,7 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pa
   return pagina?(<div className="fade" style={{padding:20,maxWidth:1100}}><div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe,marginBottom:4}}>📊 Resumo a pagar</div><div style={{fontSize:12,color:C.oliva,marginBottom:12}}>Parcelas por fornecedor, o que já foi pago e quanto vence em cada mês.</div>{corpo}</div>):(<Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>{corpo}</Modal>);
 };
 
-const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS}) => {
+const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS,projects=[],setProjects}) => {
   const [verForn,setVerForn]=useState(false);
   const [tab,setTab]=useState(initialTab);
   const [filtTipoNeg,setFiltTipoNeg]=useState("todos");
@@ -4576,7 +4576,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
       const saldoId=uid();
       setFinance(prev=>[
         ...prev.map(x=>x.id===lanc.id?{...x,...campos,pago:true,pagoParcial:true,valorPagoParc:valorPago,saldoId}:x),
-        {id:saldoId,type:lanc.type,desc:`${lanc.desc} – Saldo`,value:saldo,date:lanc.date,dataVencimento:lanc.dataVencimento,category:lanc.category,centrocusto:lanc.centrocusto,tipoNegocio:lanc.tipoNegocio,pago:false,orderId:lanc.orderId,clientName:lanc.clientName,contaId:""}
+        {id:saldoId,type:lanc.type,desc:`${lanc.desc} – Saldo`,value:saldo,date:lanc.date,dataVencimento:lanc.dataVencimento,category:lanc.category,centrocusto:lanc.centrocusto,tipoNegocio:lanc.tipoNegocio,pago:false,orderId:lanc.orderId,clientName:lanc.clientName,contaId:"",projetoId:lanc.projetoId||"",projetoItemId:lanc.projetoItemId||""}
       ]);
     }
     if(contaId){const delta=lanc.type==="receita"?valorPago:-valorPago;setContas(prev=>prev.map(c=>c.id===contaId?{...c,saldo:(c.saldo||0)+delta}:c));}
@@ -4597,7 +4597,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   };
 
   const efeitoConta=(f)=>f.pago&&f.contaId?(f.type==="receita"?vef(f):-vef(f)):0;
-  const editarLanc=(f)=>{setForm({...form,...f,tipoNegocio:f.tipoNegocio||"Artesanato"});setEditId(f.id);setFormModal(true);};
+  const editarLanc=(f)=>{setForm({...form,projetoId:"",projetoItemId:"",...f,tipoNegocio:f.tipoNegocio||"Artesanato"});setEditId(f.id);setFormModal(true);};
   const excluirLanc=(f)=>{
     if(!window.confirm(`Excluir "${f.desc}"?${f.pago&&f.contaId?" O saldo da conta será revertido.":""}`))return;
     setFinance(prev=>prev.filter(x=>x.id!==f.id));
@@ -4605,14 +4605,19 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     if(d)setContas(prev=>prev.map(c=>c.id===f.contaId?{...c,saldo:(c.saldo||0)-d}:c));
     showSavedGlobal("Lançamento excluído.");
   };
+  const marcarItemComprado=()=>{
+    if(form.type!=="despesa"||!form.projetoId||!form.projetoItemId||!setProjects)return;
+    setProjects(prev=>(prev||[]).map(p=>p.id!==form.projetoId?p:{...p,itens:(p.itens||[]).map(it=>it.id===form.projetoItemId&&(it.status||"A comprar")==="A comprar"?{...it,status:"Comprado"}:it)}));
+  };
   const saveForm=()=>{
+    marcarItemComprado();
     if(editId){
       const antigo=finance.find(x=>x.id===editId);
       const {aplicarTodas,...formSem}=form;
       const novo={...antigo,...formSem,id:editId,value:Number(form.value)};
       const baseDesc=s=>String(s||"").replace(/\s*\(\d+\/\d+\)\s*$/,"").trim().toLowerCase();
       const irma=x=>x.type==="despesa"&&(antigo.compraId?x.compraId===antigo.compraId:baseDesc(x.desc)===baseDesc(antigo.desc));
-      setFinance(prev=>prev.map(x=>x.id===editId?novo:(aplicarTodas&&irma(x)?{...x,clientName:novo.clientName}:x)));
+      setFinance(prev=>prev.map(x=>x.id===editId?novo:(aplicarTodas&&irma(x)?{...x,clientName:novo.clientName,projetoId:novo.projetoId||"",projetoItemId:novo.projetoItemId||""}:x)));
       const delta=efeitoConta(novo)-efeitoConta(antigo||{});
       if(delta&&novo.contaId===antigo?.contaId)setContas(prev=>prev.map(c=>c.id===novo.contaId?{...c,saldo:(c.saldo||0)+delta}:c));
       setFormModal(false);setEditId(null);showSavedGlobal("Lançamento atualizado!");
@@ -4953,7 +4958,9 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               const borda=f.pago?`3px solid ${C.areia}`:isVencido(f)?`3px solid ${C.vermelho}`:`3px solid ${corAlvo}`;
               const sub0=(f.clientName||(tab==="pag"&&f.centrocusto))?<div style={{fontSize:10,color:C.oliva,marginTop:1}}>{f.clientName?`${tab==="rec"?"👤":"🏪"} ${f.clientName}${f.orderId?` · ${f.orderId}`:""}`:""}{f.clientName&&tab==="pag"&&f.centrocusto?" · ":""}{tab==="pag"&&f.centrocusto?f.centrocusto:""}</div>:null;
               const compChip=(f.mesCompetencia&&f.mesCompetencia!==String(f.dataVencimento||"").slice(0,7))?<div style={{fontSize:10,marginTop:2,color:C.oliva}}>📆 Competência {f.mesCompetencia.slice(5)}/{f.mesCompetencia.slice(0,4)}</div>:null;
-              const sub=(sub0||difChip||compChip)?<>{sub0}{difChip}{compChip}</>:null;
+              const pjL=f.projetoId?projects.find(p=>p.id===f.projetoId):null;
+              const pjChip=pjL?<div style={{fontSize:10,marginTop:2,color:"#7A5C3E",fontWeight:600}}>✧ {pjL.nome}{f.projetoItemId?(()=>{const it=(pjL.itens||[]).find(x=>x.id===f.projetoItemId);return it?` · ${it.item}`:"";})():""}</div>:null;
+              const sub=(sub0||difChip||compChip||pjChip)?<>{sub0}{difChip}{compChip}{pjChip}</>:null;
               const badge=<span style={{fontSize:9,background:frc.bg,color:frc.c,padding:"1px 6px",borderRadius:10,fontWeight:700,marginLeft:5,whiteSpace:"nowrap"}}>{fr==="Obras"?"Obra":fr}</span>;
               const acoes=<div style={{display:"flex",gap:2}}>
                 <button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button>
@@ -5097,7 +5104,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               </div>;
             })()}
           </div>
-          {editId&&form.type==="despesa"&&(form.compraId||/\(\d+\/\d+\)\s*$/.test(String(form.desc||"")))&&<label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,color:C.cafe}}><input type="checkbox" checked={!!form.aplicarTodas} onChange={e=>setForm(f=>({...f,aplicarTodas:e.target.checked}))}/>Aplicar este fornecedor a todas as parcelas desta compra</label>}
+          {editId&&form.type==="despesa"&&(form.compraId||/\(\d+\/\d+\)\s*$/.test(String(form.desc||"")))&&<label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,color:C.cafe}}><input type="checkbox" checked={!!form.aplicarTodas} onChange={e=>setForm(f=>({...f,aplicarTodas:e.target.checked}))}/>Aplicar este fornecedor e o vínculo com Projetos & Sonhos a todas as parcelas desta compra</label>}
           <Inp label="Valor (R$)" type="number" value={form.value} onChange={v=>setForm(f=>({...f,value:v}))}/>
           {!form.fixa&&<>
             <Inp label="Data do lançamento" type="date" value={form.date} onChange={v=>setForm(f=>({...f,date:v}))}/>
@@ -5113,6 +5120,24 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               options={[...catsAtivas(form.type).map(c=>c.nome),{v:"__nova__",l:"+ nova categoria..."}]}/>
           </div>
           <Sel label="Conta" value={form.contaId} onChange={v=>setForm(f=>({...f,contaId:v}))} options={[{v:"",l:"Nenhuma"},...contas.filter(c=>c.tipo!=="Cartão de crédito").map(c=>({v:c.id,l:c.nome}))]}/>
+          {form.type==="despesa"&&projects.length>0&&(()=>{
+            const pj=projects.find(p=>p.id===form.projetoId);
+            const itens=(pj&&pj.itens)||[];
+            const escolherItem=(id)=>{
+              const it=itens.find(x=>x.id===id);
+              setForm(f=>({...f,projetoItemId:id,
+                desc:f.desc||(it?`${it.item}${it.status==="Trocado por outro modelo"&&it.modeloTroca?` — ${it.modeloTroca}`:it.modelo?` — ${it.modelo}`:""}`:f.desc),
+                clientName:f.clientName||(it&&it.fornecedor)||"",
+                value:(Number(f.value)||0)>0?f.value:(it?(Number(it.qtd)||1)*(Number(it.valorUnit)||0):f.value)}));
+            };
+            return <div style={{background:"#F4EFE6",borderRadius:6,padding:"12px",display:"flex",flexDirection:"column",gap:10}}>
+              <Sel label="✧ Vincular a Projetos & Sonhos (opcional)" value={form.projetoId||""} onChange={v=>setForm(f=>({...f,projetoId:v,projetoItemId:""}))}
+                options={[{v:"",l:"Não vincular"},...projects.filter(p=>p.status!=="Concluído"||p.id===form.projetoId).map(p=>({v:p.id,l:p.nome+(p.status==="Concluído"?" (concluído)":"")}))]}/>
+              {pj&&<Sel label="Item da lista de compras" value={form.projetoItemId||""} onChange={escolherItem}
+                options={[{v:"",l:itens.length?"Outro gasto do projeto (sem item)":"Projeto sem lista — conta como outro gasto"},...itens.map(it=>({v:it.id,l:`${it.item}${it.modelo?` · ${it.modelo}`:""} — orçado ${fmtBRL((Number(it.qtd)||1)*(Number(it.valorUnit)||0))}${it.status&&it.status!=="A comprar"?` (${it.status.toLowerCase()})`:""}`}))]}/>}
+              {pj&&<div style={{fontSize:10,color:C.oliva}}>Este valor entra como <b>realizado</b> no projeto, para comparar com o orçado. {form.projetoItemId?"Se o item estiver “A comprar”, ele passa para “Comprado”.":""}</div>}
+            </div>;
+          })()}
           {form.type==="despesa"&&<>
             <Sel label="Forma de pagamento" value={form.formaPagamento||"Dinheiro"} onChange={v=>setForm(f=>({...f,formaPagamento:v,cartaoContaId:v==="Cartão de crédito"?f.cartaoContaId:""}))} options={["Dinheiro","PIX","Cartão de débito","Cartão de crédito","Boleto","Transferência"]}/>
             {form.formaPagamento==="Cartão de crédito"&&<div style={{background:"#EDE3F5",borderRadius:6,padding:"12px",display:"flex",flexDirection:"column",gap:10}}>
@@ -13256,12 +13281,181 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
 
 
 
-const Projects = ({projects,setProjects}) => {
+// ─── PROJETOS & SONHOS ────────────────────────────────────────────────────────
+// Cada projeto pode ter uma lista de compras (orçamento para execução): item, modelo,
+// fornecedor, quantidade, valor previsto e forma de pagamento. O valor REALIZADO vem
+// das contas lançadas em Contas a Pagar e vinculadas ao projeto (campo projetoId /
+// projetoItemId no lançamento) — assim dá pra ver orçado x realizado.
+const PJ_ITEM_STATUS=["A comprar","Comprado","Trocado por outro modelo","Não vou comprar"];
+const PJ_ITEM_COR={"A comprar":{bg:"#EDE8E1",c:"#8B6B55"},"Comprado":{bg:"#D4E8D4",c:"#2E6B2E"},"Trocado por outro modelo":{bg:"#FEF3E9",c:"#9A6B40"},"Não vou comprar":{bg:"#F1ECEC",c:"#9B8A8A"}};
+const pjItemPrev=(it)=>it&&it.status!=="Não vou comprar"?(Number(it.qtd)||1)*(Number(it.valorUnit)||0):0;
+const pjLancs=(finance,projetoId,itemId)=>(finance||[]).filter(f=>f&&f.type==="despesa"&&!f.isTransferencia&&f.projetoId===projetoId&&(itemId===undefined||f.projetoItemId===itemId));
+const pjResumo=(p,finance)=>{
+  const itens=(p&&p.itens)||[];
+  const previsto=itens.reduce((a,it)=>a+pjItemPrev(it),0);
+  const lancs=pjLancs(finance,p&&p.id);
+  const realizado=lancs.reduce((a,f)=>a+vef(f),0);
+  const pago=lancs.filter(f=>f.pago).reduce((a,f)=>a+vef(f),0);
+  // comparação justa: só os itens que já têm compra lançada (o que falta comprar fica à parte)
+  const comLanc=itens.filter(it=>it.status!=="Não vou comprar"&&lancs.some(f=>f.projetoItemId===it.id));
+  const prevComprados=comLanc.reduce((a,it)=>a+pjItemPrev(it),0);
+  const faltaComprar=itens.filter(it=>it.status!=="Não vou comprar"&&!comLanc.includes(it)).reduce((a,it)=>a+pjItemPrev(it),0);
+  return {itens,previsto,realizado,pago,aPagar:realizado-pago,lancs,prevComprados,faltaComprar};
+};
+
+const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}) => {
   const [modal,setModal]=useState(null);
   const [form,setForm]=useState({nome:"",status:"Em andamento",nota:"",link:"",fotos:[]});
+  const [selId,setSelId]=useState(null);
+  const [itemForm,setItemForm]=useState(null);
   const STATUS_P=["Em andamento","Aguardando","Concluído"];
   const COR_P={"Em andamento":{bg:"#E3E8D4",c:"#4A5E32"},"Aguardando":{bg:"#EDE8E1",c:"#8B6B55"},"Concluído":{bg:"#D8C3A5",c:"#5C4033"}};
-  const save=()=>{if(modal==="new")setProjects(prev=>[...prev,{...form,id:uid()}]);else setProjects(prev=>prev.map(x=>x.id===form.id?form:x));setModal(null);};
+  const save=()=>{if(modal==="new")setProjects(prev=>[...prev,{...form,id:uid(),itens:[]}]);else setProjects(prev=>prev.map(x=>x.id===form.id?{...x,...form}:x));setModal(null);};
+  const sel=projects.find(p=>p.id===selId)||null;
+  const formasPag=[...new Set([...(config.pagamentos||[]),"PIX","Dinheiro","Cartão de crédito","Cartão de débito","Boleto","Transferência"])];
+  const fornecedores=[...new Set((clients||[]).filter(c=>c&&(c.tipo||"cliente")==="fornecedor").map(c=>c.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const updProj=(id,fn)=>setProjects(prev=>prev.map(x=>x.id===id?fn(x):x));
+  const novoItem=()=>setItemForm({item:"",modelo:"",fornecedor:"",qtd:1,valorUnit:0,formaPagamento:"PIX",status:"A comprar",modeloTroca:"",link:"",obs:""});
+  const salvarItem=()=>{
+    if(!String(itemForm.item||"").trim()){alert("Informe o item.");return;}
+    const dados={...itemForm,item:itemForm.item.trim(),qtd:Number(itemForm.qtd)||1,valorUnit:Number(itemForm.valorUnit)||0};
+    updProj(sel.id,p=>({...p,itens:dados.id?(p.itens||[]).map(it=>it.id===dados.id?dados:it):[...(p.itens||[]),{...dados,id:uid()}]}));
+    setItemForm(null);showSavedGlobal("Item salvo!");
+  };
+  const excluirItem=(it)=>{
+    const n=pjLancs(finance,sel.id,it.id).length;
+    if(!window.confirm(`Excluir "${it.item}" da lista?${n?` Os ${n} lançamento(s) vinculados continuam no Contas a Pagar, contando como "outros gastos" do projeto.`:""}`))return;
+    updProj(sel.id,p=>({...p,itens:(p.itens||[]).filter(x=>x.id!==it.id)}));
+  };
+  const mudarStatusItem=(it,st)=>updProj(sel.id,p=>({...p,itens:(p.itens||[]).map(x=>x.id===it.id?{...x,status:st}:x)}));
+  const difTxt=(prev,real)=>{const d=real-prev;if(Math.abs(d)<0.005)return{t:"no orçamento",c:C.oliva};return d>0?{t:`${fmtBRL(d)} acima`,c:C.vermelho}:{t:`${fmtBRL(-d)} abaixo`,c:"#2E6B2E"};};
+  const kpi=(l,v,cor,sub)=>(<div style={{flex:"1 1 130px",background:C.branco,border:`1px solid ${C.areia}`,borderRadius:6,padding:"10px 12px"}}>
+    <div style={{fontSize:9,color:C.oliva,letterSpacing:"1px",textTransform:"uppercase",fontWeight:700}}>{l}</div>
+    <div style={{fontSize:18,fontFamily:"'Playfair Display',serif",fontWeight:700,color:cor||C.cafe,marginTop:2}}>{v}</div>
+    {sub&&<div style={{fontSize:10,color:C.oliva,marginTop:2}}>{sub}</div>}
+  </div>);
+
+  const projetoModal=modal?<Modal title={modal==="new"?"Novo Projeto":"Editar Projeto"} onClose={()=>setModal(null)}>
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      <Inp label="Nome" value={form.nome} onChange={v=>setForm(f=>({...f,nome:v}))}/>
+      <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))} options={STATUS_P}/>
+      <Inp label="Anotações" value={form.nota} onChange={v=>setForm(f=>({...f,nota:v}))} rows={3}/>
+      <Inp label="Link de referência" value={form.link} onChange={v=>setForm(f=>({...f,link:v}))} placeholder="https://..."/>
+      <PhotoUp photos={form.fotos||[]} onChange={v=>setForm(f=>({...f,fotos:v}))} label="Fotos de inspiração"/>
+    </div>
+    <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setModal(null)}>Cancelar</Btn><Btn onClick={save}>Salvar</Btn></div>
+  </Modal>:null;
+
+  // ── TELA DO PROJETO (lista de compras + orçado x realizado) ──
+  if(sel){
+    const r=pjResumo(sel,finance);
+    const dif=difTxt(r.prevComprados,r.realizado);
+    const idsItens=new Set(r.itens.map(it=>it.id));
+    const outros=r.lancs.filter(f=>!f.projetoItemId||!idsItens.has(f.projetoItemId));
+    const linhaLanc=(f)=>(<div key={f.id} style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:11,color:C.cafe,padding:"3px 0",borderTop:`1px dashed ${C.linho}`}}>
+      <span style={{flex:1,minWidth:0}}>{fmtDate(f.dataVencimento||f.date)} · {f.desc}{f.clientName?` · 🏪 ${f.clientName}`:""}</span>
+      <span style={{whiteSpace:"nowrap",fontWeight:600}}>{fmtBRL(vef(f))} {f.pago?<span style={{color:"#2E6B2E"}}>✓ pago</span>:<span style={{color:C.dourado}}>a pagar</span>}</span>
+    </div>);
+    return(
+      <div className="fade" style={{padding:24}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:14}}>
+          <div>
+            <button onClick={()=>{setSelId(null);setItemForm(null);}} style={{background:"none",border:"none",color:C.oliva,cursor:"pointer",fontSize:12,padding:0,marginBottom:4}}>← Voltar para Projetos & Sonhos</button>
+            <div style={{fontSize:20,fontWeight:700,color:C.cafe}}>{sel.nome}</div>
+            <span style={{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:10,background:(COR_P[sel.status]||COR_P["Em andamento"]).bg,color:(COR_P[sel.status]||COR_P["Em andamento"]).c}}>{sel.status}</span>
+          </div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <Btn v="ghost" sm onClick={()=>{setForm({...sel,fotos:sel.fotos||[]});setModal("edit");}}>✎ Editar projeto</Btn>
+            <Btn sm onClick={novoItem}>+ Item na lista</Btn>
+          </div>
+        </div>
+
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}>
+          {kpi("Orçado (projetado)",fmtBRL(r.previsto),C.cafe,`${r.itens.filter(it=>it.status!=="Não vou comprar").length} item(ns) na lista`)}
+          {kpi("Realizado",fmtBRL(r.realizado),C.dourado,`${r.lancs.length} lançamento(s) vinculados`)}
+          {kpi("Diferença no que já comprou",r.lancs.length?dif.t:"—",dif.c,r.lancs.length?`orçado desses itens: ${fmtBRL(r.prevComprados)}`:"nenhuma compra lançada ainda")}
+          {kpi("Falta comprar (orçado)",fmtBRL(r.faltaComprar),C.oliva,`previsão final: ${fmtBRL(r.realizado+r.faltaComprar)}`)}
+          {kpi("Já pago / a pagar",fmtBRL(r.pago),"#2E6B2E",`a pagar: ${fmtBRL(r.aPagar)}`)}
+        </div>
+        {r.previsto>0&&<div style={{height:8,background:C.linho,borderRadius:4,overflow:"hidden",marginBottom:16}}><div style={{height:"100%",width:`${Math.min(100,r.realizado/r.previsto*100)}%`,background:r.realizado>r.previsto?C.vermelho:C.oliva}}/></div>}
+
+        <div style={{fontSize:11,color:C.oliva,background:C.linho,borderRadius:6,padding:"8px 12px",marginBottom:14,lineHeight:1.5}}>
+          💡 O <b>realizado</b> vem do <b>Contas a Pagar</b>: ao lançar a conta da compra, escolha este projeto (e o item) em <b>“Vincular a Projetos & Sonhos”</b>.
+          {setView&&<> <button onClick={()=>setView("fin_pagar")} style={{background:"none",border:"none",color:C.dourado,textDecoration:"underline",cursor:"pointer",fontSize:11,padding:0}}>Abrir Contas a Pagar →</button></>}
+        </div>
+
+        {r.itens.length===0&&<div style={{textAlign:"center",padding:"30px",color:C.oliva,fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:14}}>Monte aqui a lista do que precisa comprar para este projeto ✦</div>}
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          {r.itens.map(it=>{
+            const prev=pjItemPrev(it);
+            const lc=pjLancs(finance,sel.id,it.id);
+            const real=lc.reduce((a,f)=>a+vef(f),0);
+            const d=difTxt(prev,real);
+            const cor=PJ_ITEM_COR[it.status]||PJ_ITEM_COR["A comprar"];
+            const fechado=it.status==="Comprado"||it.status==="Trocado por outro modelo";
+            return(
+              <Card key={it.id} style={{padding:14,opacity:it.status==="Não vou comprar"?0.6:1}}>
+                <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <div style={{fontSize:14,fontWeight:700,color:C.cafe,textDecoration:it.status==="Não vou comprar"?"line-through":"none"}}>{it.item}{Number(it.qtd)>1&&<span style={{fontWeight:400,color:C.oliva}}> · {it.qtd} un.</span>}</div>
+                    <div style={{fontSize:11,color:C.oliva,marginTop:2,lineHeight:1.5}}>
+                      {it.modelo&&<>Modelo: <b>{it.modelo}</b></>}{it.status==="Trocado por outro modelo"&&it.modeloTroca&&<> → trocado por <b style={{color:"#9A6B40"}}>{it.modeloTroca}</b></>}
+                      {it.fornecedor&&<>{it.modelo?" · ":""}🏪 {it.fornecedor}</>}
+                      {it.formaPagamento&&<> · 💳 {it.formaPagamento}</>}
+                    </div>
+                    {it.obs&&<div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginTop:2}}>{it.obs}</div>}
+                    {it.link&&<a href={it.link} target="_blank" rel="noreferrer" style={{fontSize:11,color:C.dourado,textDecoration:"underline"}}>🔗 ver produto</a>}
+                  </div>
+                  <div style={{display:"flex",gap:14,alignItems:"flex-start",flexWrap:"wrap"}}>
+                    <div style={{textAlign:"right"}}><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Orçado</div><div style={{fontSize:13,fontWeight:700}}>{fmtBRL(prev)}</div>{Number(it.qtd)>1&&<div style={{fontSize:9,color:C.oliva}}>{fmtBRL(it.valorUnit)} cada</div>}</div>
+                    <div style={{textAlign:"right"}}><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.5px"}}>Realizado</div><div style={{fontSize:13,fontWeight:700,color:C.dourado}}>{lc.length?fmtBRL(real):"—"}</div>{lc.length>0&&<div style={{fontSize:9,color:d.c,fontWeight:600}}>{d.t}</div>}</div>
+                  </div>
+                </div>
+                <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",marginTop:8}}>
+                  <select value={it.status||"A comprar"} onChange={e=>mudarStatusItem(it,e.target.value)} style={{fontSize:11,fontWeight:700,padding:"3px 8px",borderRadius:10,border:`1px solid ${cor.c}`,background:cor.bg,color:cor.c,cursor:"pointer"}}>
+                    {PJ_ITEM_STATUS.map(s=><option key={s} value={s}>{s}</option>)}
+                  </select>
+                  {fechado&&!lc.length&&<span style={{fontSize:10,color:C.vermelho}}>⚠ ainda sem conta vinculada no Contas a Pagar</span>}
+                  <div style={{flex:1}}/>
+                  <Btn sm v="ghost" onClick={()=>setItemForm({...it})}>✎</Btn>
+                  <Btn sm v="danger" onClick={()=>excluirItem(it)}>✕</Btn>
+                </div>
+                {lc.length>0&&<div style={{marginTop:8}}>{lc.map(linhaLanc)}</div>}
+              </Card>
+            );
+          })}
+        </div>
+
+        {outros.length>0&&<Card style={{padding:14,marginTop:12,background:"#FBF8F3"}}>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:13,fontWeight:700,color:C.cafe}}><span>Outros gastos do projeto (sem item da lista)</span><span>{fmtBRL(outros.reduce((a,f)=>a+vef(f),0))}</span></div>
+          <div style={{marginTop:6}}>{outros.map(linhaLanc)}</div>
+        </Card>}
+
+        {itemForm&&<Modal title={itemForm.id?"Editar item":"Novo item da lista"} onClose={()=>setItemForm(null)}>
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <Inp label="Item (o que comprar)" value={itemForm.item} onChange={v=>setItemForm(f=>({...f,item:v}))} placeholder="Ex: Mesa de corte, tinta, prateleira..."/>
+            <Inp label="Modelo" value={itemForm.modelo} onChange={v=>setItemForm(f=>({...f,modelo:v}))} placeholder="Marca / modelo / cor / medida"/>
+            <Inp label="Fornecedor" value={itemForm.fornecedor} onChange={v=>setItemForm(f=>({...f,fornecedor:v}))} list="pj-forn" placeholder="Loja ou fornecedor"/>
+            <datalist id="pj-forn">{fornecedores.map(n=><option key={n} value={n}/>)}</datalist>
+            <div style={{display:"flex",gap:10}}>
+              <div style={{flex:"0 0 90px"}}><Inp label="Qtd." type="number" value={itemForm.qtd} onChange={v=>setItemForm(f=>({...f,qtd:v}))}/></div>
+              <div style={{flex:1}}><Inp label="Valor previsto unitário (R$)" type="number" value={itemForm.valorUnit} onChange={v=>setItemForm(f=>({...f,valorUnit:v}))}/></div>
+            </div>
+            <div style={{fontSize:12,color:C.oliva,marginTop:-4}}>Total orçado deste item: <b style={{color:C.cafe}}>{fmtBRL((Number(itemForm.qtd)||1)*(Number(itemForm.valorUnit)||0))}</b></div>
+            <Inp label="Forma de pagamento" value={itemForm.formaPagamento} onChange={v=>setItemForm(f=>({...f,formaPagamento:v}))} list="pj-pag" placeholder="Ex: PIX, cartão em 3x..."/>
+            <datalist id="pj-pag">{formasPag.map(n=><option key={n} value={n}/>)}</datalist>
+            <Sel label="Situação" value={itemForm.status} onChange={v=>setItemForm(f=>({...f,status:v}))} options={PJ_ITEM_STATUS}/>
+            {itemForm.status==="Trocado por outro modelo"&&<Inp label="Trocado por qual modelo?" value={itemForm.modeloTroca} onChange={v=>setItemForm(f=>({...f,modeloTroca:v}))} placeholder="Modelo que você comprou no lugar"/>}
+            <Inp label="Link do produto (opcional)" value={itemForm.link} onChange={v=>setItemForm(f=>({...f,link:v}))} placeholder="https://..."/>
+            <Inp label="Observações" value={itemForm.obs} onChange={v=>setItemForm(f=>({...f,obs:v}))} rows={2}/>
+          </div>
+          <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setItemForm(null)}>Cancelar</Btn><Btn onClick={salvarItem}>Salvar item</Btn></div>
+        </Modal>}
+        {projetoModal}
+      </div>
+    );
+  }
+
   return(
     <div className="fade" style={{padding:24}}>
       <div style={{display:"flex",justifyContent:"space-between",marginBottom:16,flexWrap:"wrap",gap:10}}>
@@ -13273,31 +13467,29 @@ const Projects = ({projects,setProjects}) => {
         {STATUS_P.map(s=>(
           <div key={s} style={{flex:"1 1 240px"}}>
             <div style={{background:COR_P[s].bg,borderRadius:6,padding:"7px 12px",marginBottom:10}}><span style={{fontSize:11,fontWeight:700,color:COR_P[s].c,letterSpacing:"1px",textTransform:"uppercase"}}>{s} · {projects.filter(p=>p.status===s).length}</span></div>
-            {projects.filter(p=>p.status===s).map(p=>(
+            {projects.filter(p=>p.status===s).map(p=>{
+              const r=pjResumo(p,finance);
+              return(
               <Card key={p.id} hover style={{marginBottom:10}}>
                 {p.fotos?.[0]&&<div style={{height:80,borderRadius:4,overflow:"hidden",marginBottom:8}}><img src={p.fotos[0]} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/></div>}
                 <div style={{fontSize:14,fontWeight:700,marginBottom:3}}>{p.nome}</div>
                 {p.nota&&<p style={{fontSize:12,color:C.oliva,lineHeight:1.5,marginBottom:6}}>{p.nota}</p>}
                 {p.link&&<a href={p.link} target="_blank" rel="noreferrer" style={{fontSize:11,color:C.dourado,textDecoration:"underline",display:"block",marginBottom:6}}>🔗 Referência</a>}
+                {(r.itens.length>0||r.lancs.length>0)&&<div style={{fontSize:11,color:C.cafe,background:C.linho,borderRadius:4,padding:"5px 8px",marginBottom:6}}>
+                  🛒 Orçado <b>{fmtBRL(r.previsto)}</b> · Realizado <b style={{color:r.realizado>r.previsto&&r.previsto>0?C.vermelho:C.dourado}}>{fmtBRL(r.realizado)}</b>
+                  <div style={{fontSize:10,color:C.oliva}}>{r.itens.filter(it=>it.status==="Comprado"||it.status==="Trocado por outro modelo").length} de {r.itens.filter(it=>it.status!=="Não vou comprar").length} item(ns) comprados</div>
+                </div>}
                 <div style={{display:"flex",gap:5}}>
+                  <Btn sm v="secondary" onClick={()=>setSelId(p.id)}>🛒 Lista de compras</Btn>
                   <Btn sm v="ghost" onClick={()=>{setForm({...p,fotos:p.fotos||[]});setModal("edit");}}>✎</Btn>
-                  <Btn sm v="danger" onClick={()=>setProjects(prev=>prev.filter(x=>x.id!==p.id))}>✕</Btn>
+                  <Btn sm v="danger" onClick={()=>{if(window.confirm(`Excluir o projeto "${p.nome}"${(p.itens||[]).length?` e a lista de compras (${p.itens.length} itens)`:""}? Os lançamentos do Contas a Pagar não são apagados.`))setProjects(prev=>prev.filter(x=>x.id!==p.id));}}>✕</Btn>
                 </div>
               </Card>
-            ))}
+            );})}
           </div>
         ))}
       </div>
-      {modal&&<Modal title={modal==="new"?"Novo Projeto":"Editar Projeto"} onClose={()=>setModal(null)}>
-        <div style={{display:"flex",flexDirection:"column",gap:12}}>
-          <Inp label="Nome" value={form.nome} onChange={v=>setForm(f=>({...f,nome:v}))}/>
-          <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))} options={STATUS_P}/>
-          <Inp label="Anotações" value={form.nota} onChange={v=>setForm(f=>({...f,nota:v}))} rows={3}/>
-          <Inp label="Link de referência" value={form.link} onChange={v=>setForm(f=>({...f,link:v}))} placeholder="https://..."/>
-          <PhotoUp photos={form.fotos||[]} onChange={v=>setForm(f=>({...f,fotos:v}))} label="Fotos de inspiração"/>
-        </div>
-        <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setModal(null)}>Cancelar</Btn><Btn onClick={save}>Salvar</Btn></div>
-      </Modal>}
+      {projetoModal}
     </div>
   );
 };
@@ -16588,10 +16780,10 @@ function App() {
           {view==="stock"       &&<Stock stockSup={stockSup} setStockSup={setStockSup} products={products} setProducts={setProducts} modelos={modelos}/>}
           {view==="fin_pagar_resumo"&&<ParcelasFornecedor pagina finance={finance} contas={contas} clients={clients} setFinance={setFinance}/>}
           {view==="fin_resumo"  &&<ResumoPedidos clients={clients} orders={orders} finance={finance}/>}
-          {view==="fin_receber" &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
-          {view==="fin_pagar"   &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
-          {view==="fin_cartoes" &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="contas" initialSubContas="cartao" esconderAbas/>}
-          {view==="fin_fluxo"   &&<Finance centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="cx" esconderAbas/>}
+          {view==="fin_receber" &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
+          {view==="fin_pagar"   &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
+          {view==="fin_cartoes" &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="contas" initialSubContas="cartao" esconderAbas/>}
+          {view==="fin_fluxo"   &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="cx" esconderAbas/>}
           {view==="metas"       &&<MetasAno finance={finance} orders={orders} metas={metas} metasAnuais={metasAnuais} setMetasAnuais={setMetasAnuais}/>}
           {view==="cad_part" &&<Config modo="cadastros" initialTab="part" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_cat" &&<Config modo="cadastros" initialTab="categorias" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
@@ -16613,7 +16805,7 @@ function App() {
           {view==="agenda"       &&<Agenda jornada={jornada} orders={orders} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} ideias={ideias} setIdeias={setIdeias}/>}
           {view==="diario"       &&<Diario cartas={cartas} setCartas={setCartas} volumes={volumes} setVolumes={setVolumes}/>}
           {view==="orcamento"   &&<Orcamento config={config} stockSup={stockSup}/>}
-          {view==="projects"    &&<Projects projects={projects} setProjects={setProjects}/>}
+          {view==="projects"    &&<Projects projects={projects} setProjects={setProjects} finance={finance} config={config} clients={clients} setView={setView}/>}
           {view==="reports"     &&<Reports orders={orders} products={products} finance={finance} clients={clients} contas={contas} personalReceitas={personalReceitas} personalDespesas={personalDespesas}/>}
           {view==="cfg_empresas" &&<Config initialTab="empresas" esconderAbas config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cfg_backup" &&<Config initialTab="backup" esconderAbas config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
