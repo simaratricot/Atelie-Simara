@@ -107,11 +107,11 @@ const GS = () => (
 const today = new Date().toISOString().split("T")[0];
 const WEEK_HRS = {"Seg":5,"Ter":5,"Qua":5,"Qui":5,"Sex":5,"Sáb":4,"Dom":0};
 const TOTAL_WH = Object.values(WEEK_HRS).reduce((a,b)=>a+b,0);
-const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDigits:2})}`;
+const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v154 · 2026-12-03 divisao-receitas-cofres";
+const APP_BUILD = "v156 · 2026-12-03 gasto-pessoal-margem";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -14085,17 +14085,22 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
         const partes=DIV_PARTES.map(pt=>{
           const ids=idsDe(pt.k);
           const lista=transfs.filter(t=>ids.has(t.contaId)&&!ids.has(origemDe(t)));
+          const deFora=lista.filter(t=>!todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
+          const remIn=lista.filter(t=>todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
           // remanejado deste cofre para o cofre de OUTRA parte (sai daqui; já conta lá)
           const saidas=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="despesa"&&inPerFin(f)&&ids.has(f.contaId)&&(()=>{const d=destinoDe(f);return d&&todosCofres.has(d)&&!ids.has(d);})());
-          const enviado=lista.reduce((a,t)=>a+Number(t.value||0),0)-saidas.reduce((a,t)=>a+Number(t.value||0),0);
+          const remOut=saidas.reduce((a,t)=>a+Number(t.value||0),0);
+          const enviado=deFora+remIn-remOut;
           const pctRef=Number(dv.pct[pt.k])||0;
-          const ref=entrou*pctRef/100;
+          const ref=Math.round(entrou*pctRef)/100;
           const saldo=(contas||[]).filter(c=>ids.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
-          return{...pt,ids,enviado,pctRef,ref,pctReal:entrou>0?enviado/entrou*100:0,dif:enviado-ref,saldo,qtd:lista.length};
+          return{...pt,ids,enviado,deFora,remIn,remOut,pctRef,ref,pctReal:entrou>0?enviado/entrou*100:0,dif:enviado-ref,saldo,qtd:lista.length};
         });
         const somaPct=DIV_PARTES.reduce((a,pt)=>a+(Number(dv.pct[pt.k])||0),0);
         const semCofre=DIV_PARTES.every(pt=>!(dv.contas[pt.k]||[]).length);
-        const naoSeparado=entrou-partes.reduce((a,x)=>a+x.enviado,0);
+        const naoSeparado=entrou-partes.reduce((a,x)=>a+x.deFora,0);
+        // gasto pessoal = despesas marcadas como Pessoal e já pagas no período (de qualquer conta) — comparado com a margem "Para você"
+        const gastoPessoal=financePer.filter(f=>f.type==="despesa"&&f.pago&&(f.tipoNegocio||"Artesanato")==="Pessoal").reduce((a,f)=>a+vef(f),0);
         return <Card style={{marginBottom:14}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap",marginBottom:4}}>
             <h3 style={{fontSize:14}}>Divisão das receitas {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
@@ -14135,13 +14140,32 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
                 </div>
                 <div style={{fontSize:10,color:C.oliva,textAlign:"right",marginTop:-2}}>referência {x.pctRef}%</div>
                 <div style={{height:6,background:C.linho,borderRadius:3,overflow:"hidden",margin:"6px 0",position:"relative"}}>
-                  <div style={{height:"100%",width:`${Math.min(100,x.pctReal)}%`,background:x.cor}}/>
+                  <div style={{height:"100%",width:`${Math.max(0,Math.min(100,x.pctReal))}%`,background:x.cor}}/>
                   <div style={{position:"absolute",top:0,bottom:0,left:`${Math.min(100,x.pctRef)}%`,width:2,background:C.cafe}}/>
                 </div>
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Transferido</span><b>{fmtBRL(x.enviado)}</b></div>
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Pela referência</span><span>{fmtBRL(x.ref)}</span></div>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"2px 0",color:Math.abs(x.dif)<0.005?C.oliva:x.dif>0?"#2E6B2E":C.vermelho}}><span>{Math.abs(x.dif)<0.005?"Igual à referência":x.dif>0?"Acima da referência":"Abaixo da referência"}</span><span>{Math.abs(x.dif)<0.005?"":fmtBRL(Math.abs(x.dif))}</span></div>
-                <div style={{fontSize:10,color:C.oliva,borderTop:`1px solid ${C.linho}`,marginTop:4,paddingTop:4}}>{x.qtd} transferência(s) · saldo hoje no cofre: <b style={{color:C.cafe}}>{fmtBRL(x.saldo)}</b></div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"2px 0",color:Math.abs(x.dif)<1?C.oliva:x.dif>0?"#2E6B2E":C.vermelho}}><span>{Math.abs(x.dif)<1?"Na referência":x.dif>0?"Acima da referência":"Abaixo da referência"}</span><span>{Math.abs(x.dif)<1?"":fmtBRL(Math.abs(x.dif))}</span></div>
+                {x.k==="voce"&&(()=>{
+                  const sobra=x.ref-gastoPessoal;
+                  const pctG=entrou>0?gastoPessoal/entrou*100:0;
+                  return <div style={{marginTop:6,padding:"6px 8px",background:sobra>=0?"#EEF4EA":"#FBEAEA",borderRadius:6}}>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"1px 0"}}><span style={{color:C.cafe,fontWeight:600}}>Gasto pessoal no período</span><b>{fmtBRL(gastoPessoal)}</b></div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"1px 0",color:C.oliva}}><span>Margem ({x.pctRef}% do que entrou)</span><span>{fmtBRL(x.ref)}</span></div>
+                    <div style={{height:5,background:"rgba(0,0,0,0.06)",borderRadius:3,overflow:"hidden",margin:"4px 0",position:"relative"}}>
+                      <div style={{height:"100%",width:`${x.ref>0?Math.min(100,gastoPessoal/x.ref*100):(gastoPessoal>0?100:0)}%`,background:sobra>=0?"#4A7A3A":C.vermelho}}/>
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:11,fontWeight:700,color:sobra>=0?"#2E6B2E":C.vermelho}}>
+                      <span>{sobra>=0?"Ainda cabe na margem":"Passou da margem"}</span><span>{fmtBRL(Math.abs(sobra))}</span>
+                    </div>
+                    <div style={{fontSize:10,color:C.oliva,marginTop:2}}>{entrou>0?`Gasto pessoal = ${Math.round(pctG)}% do que entrou. `:""}Conta as despesas com a frente Pessoal já pagas, de qualquer conta.</div>
+                  </div>;
+                })()}
+                {(x.remIn>0||x.remOut>0)&&<div style={{fontSize:10,color:C.oliva,marginTop:2,lineHeight:1.5}}>
+                  De outras contas: {fmtBRL(x.deFora)}{x.remIn>0?<> · veio de outro cofre: +{fmtBRL(x.remIn)}</>:null}{x.remOut>0?<> · foi para outro cofre: −{fmtBRL(x.remOut)}</>:null}
+                </div>}
+                {x.enviado<0&&<div style={{fontSize:10,color:C.vermelho,marginTop:3,lineHeight:1.4,background:"#FBEAEA",borderRadius:4,padding:"4px 6px"}}>⚠ Saiu mais deste cofre para os outros do que entrou nele. Se esta conta é onde caem os seus recebimentos (e não um cofre), desmarque-a em ⚙ Cofres e percentuais.</div>}
+                <div style={{fontSize:10,color:C.oliva,borderTop:`1px solid ${C.linho}`,marginTop:4,paddingTop:4}}>{x.qtd+(x.remOut>0?1:0)>0?`${x.qtd} entrada(s)${x.remOut>0?" e saída(s) para outros cofres":""}`:"Nenhuma transferência no período"} · saldo hoje no cofre: <b style={{color:C.cafe}}>{fmtBRL(x.saldo)}</b></div>
                 {x.ids.size===0&&<div style={{fontSize:10,color:C.vermelho,marginTop:2}}>Nenhum cofre marcado para esta parte.</div>}
               </div>);})}
           </div>
