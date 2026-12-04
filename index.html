@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v156 · 2026-12-03 gasto-pessoal-margem";
+const APP_BUILD = "v158 · 2026-12-03 jornada-horarios-livres";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -6643,9 +6643,25 @@ const jnResumoDia=(j,compromissos,dataStr,ignoreId)=>{
   const janela=dia.ativo?Math.max(0,fim-ini):0;
   const cap=Math.max(0,janela-almocoDentro-divulg);
   const itens=(compromissos||[]).filter(x=>x&&x.data===dataStr&&x.id!==ignoreId&&x.tipo!=="Tarefa"&&jnMin(x.hora)!=null&&x.status!=="Cancelado").map(x=>{const a=jnMin(x.hora);return{x,a,b:a+jnDuracao(x,c)};}).sort((p,q)=>p.a-q.a);
-  const ocupado=itens.reduce((s,i)=>{const a2=Math.max(i.a,ini),b2=Math.min(i.b,fim);if(b2<=a2)return s;return s+(b2-a2)-Math.max(0,Math.min(b2,aFim)-Math.max(a2,aIni));},0);
-  return{c,dia,dow,excecao,ini,fim,aIni,aFim,almocoDentro,divulg,janela,cap,itens,ocupado,livre:Math.max(0,cap-ocupado)};
+  // junta os horários ocupados (dois compromissos no mesmo horário contam uma vez só)
+  const blocos=[];
+  itens.forEach(i=>{const a2=Math.max(i.a,ini),b2=Math.min(i.b,fim);if(b2<=a2)return;const ult=blocos[blocos.length-1];if(ult&&a2<=ult[1])ult[1]=Math.max(ult[1],b2);else blocos.push([a2,b2]);});
+  const ocupado=blocos.reduce((s,[a2,b2])=>s+(b2-a2)-Math.max(0,Math.min(b2,aFim)-Math.max(a2,aIni)),0);
+  // horários livres dentro da jornada (tira compromissos e almoço); só faixas de 15 min ou mais
+  const livres=[];
+  if(dia.ativo){
+    const tira=[...blocos,...(almocoDentro>0?[[Math.max(ini,aIni),Math.min(fim,aFim)]]:[])].sort((p,q)=>p[0]-q[0]);
+    let cur=ini;
+    tira.forEach(([a2,b2])=>{if(a2>cur)livres.push([cur,a2]);cur=Math.max(cur,b2);});
+    if(cur<fim)livres.push([cur,fim]);
+  }
+  const livresOk=livres.filter(([a2,b2])=>b2-a2>=15);
+  // compromissos que se sobrepõem
+  const choques=new Set();
+  itens.forEach((i,k)=>itens.slice(k+1).forEach(o=>{if(o.a<i.b&&o.b>i.a){choques.add(i.x.id);choques.add(o.x.id);}}));
+  return{c,dia,dow,excecao,ini,fim,aIni,aFim,almocoDentro,divulg,janela,cap,itens,ocupado,livre:Math.max(0,cap-ocupado),livres:livresOk,choques};
 };
+const jnLivresTxt=(livres)=>(livres||[]).map(([a,b])=>`${jnHora(a)}–${jnHora(b)}`).join(" · ");
 // devolve lista de avisos (texto) ao marcar um compromisso; vazia = tudo certo
 const jnAvisos=(j,compromissos,novo,ignoreId)=>{
   if(!novo||!novo.data||novo.tipo==="Tarefa")return[];
@@ -6663,6 +6679,10 @@ const jnAvisos=(j,compromissos,novo,ignoreId)=>{
     if(choque)av.push(`Choca com "${choque.x.desc}" (${jnHora(choque.a)} às ${jnHora(choque.b)}).`);
     const durLiq=dur-(cobreAlmoco?Math.max(0,Math.min(b,r.aFim)-Math.max(a,r.aIni)):0);
     if(r.ocupado+durLiq>r.cap&&(r.ocupado>0||durLiq>r.janela-r.almocoDentro))av.push(`Este dia já está comprometido: ${jnFmtDur(r.ocupado)} marcados de ${jnFmtDur(r.cap)} disponíveis (restam ${jnFmtDur(r.livre)}).`);
+    if(av.length){
+      const cabem=r.livres.filter(([x,y])=>y-x>=dur);
+      av.push(cabem.length?`Horários livres neste dia que comportam ${jnFmtDur(dur)}: ${jnLivresTxt(cabem)}.`:r.livres.length?`Horários livres neste dia (nenhum comporta ${jnFmtDur(dur)} inteiro): ${jnLivresTxt(r.livres)}.`:"Não há horário livre neste dia.");
+    }
   }
   return av;
 };
@@ -6732,7 +6752,11 @@ const Jornada = ({jornada,setJornada,compromissos=[]}) => {
         </div>
         {r.dia.ativo&&<div style={{height:8,background:"#EEE6DA",borderRadius:4,margin:"8px 0 4px",overflow:"hidden"}}><div style={{width:`${pct}%`,height:"100%",background:cor}}/></div>}
         {r.dia.ativo&&<div style={{fontSize:11,color:C.oliva}}>Reservado: almoço {jnFmtDur(r.almocoDentro)} · divulgação {jnFmtDur(r.divulg)} · compromissos {jnFmtDur(r.ocupado)} de {jnFmtDur(r.cap)} úteis</div>}
-        {r.itens.map(i=><div key={i.x.id} style={{fontSize:12,color:C.cafe,marginTop:3}}>🕘 {jnHora(i.a)}–{jnHora(i.b)} · {i.x.desc}</div>)}
+        {r.dia.ativo&&<div style={{fontSize:12,marginTop:6,padding:"5px 8px",borderRadius:6,background:r.livres.length?"#EEF4EA":"#F6EFEA",color:r.livres.length?"#2E6B2E":C.oliva}}>
+          {r.livres.length?<>🟢 <b>Livre para encaixar:</b> {jnLivresTxt(r.livres)}</>:<>Sem horário livre na jornada deste dia</>}
+        </div>}
+        {r.choques.size>0&&<div style={{fontSize:11,color:"#B5483A",marginTop:4,fontWeight:600}}>⚠ Há compromissos no mesmo horário — confira os marcados abaixo.</div>}
+        {r.itens.map(i=>{const ch=r.choques.has(i.x.id);const fora=r.dia.ativo&&(i.b<=r.ini||i.a>=r.fim);return <div key={i.x.id} style={{fontSize:12,color:ch?"#B5483A":fora?C.oliva:C.cafe,marginTop:3,fontWeight:ch?600:400}}>{ch?"⚠":"🕘"} {jnHora(i.a)}–{jnHora(i.b)} · {i.x.desc}{fora?<span style={{fontSize:10,fontStyle:"italic"}}> (fora da jornada)</span>:null}</div>;})}
       </div>);})}
     {exForm&&<Modal title={`Ajustar ${fmtDate(exForm.data)}`} onClose={()=>setExForm(null)}>
       <div style={{display:"flex",flexDirection:"column",gap:12}}>
@@ -14065,9 +14089,6 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
         const idsDe=(k)=>new Set(dv.contas[k]||[]);
         const todosCofres=new Set(DIV_PARTES.flatMap(pt=>dv.contas[pt.k]||[]));
         // o que entrou dos negócios no período (Consultoria, Artesanato, Obras) — já recebido; Pessoal e transferências ficam fora
-        const entrou=financePer.filter(f=>f.type==="receita"&&f.pago&&!f.isTransferencia&&(f.tipoNegocio||"Artesanato")!=="Pessoal").reduce((a,f)=>a+vef(f),0);
-        // transferências de outras contas PARA o cofre (entre cofres não conta duas vezes: só conta o que veio de fora dos cofres)
-        const transfs=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="receita"&&inPerFin(f));
         const origemDe=(t)=>{
           const nome=String(t.desc||"").split("←")[1];
           const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
@@ -14082,13 +14103,18 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
           const par=(finance||[]).find(x=>x&&x.isTransferencia&&x.type==="receita"&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
           return par?par.contaId:"";
         };
+        const calcDiv=(inP)=>{
+        const lancP=(finance||[]).filter(f=>f&&!f.isTransferencia&&inP(f));
+        const entrou=lancP.filter(f=>f.type==="receita"&&f.pago&&(f.tipoNegocio||"Artesanato")!=="Pessoal").reduce((a,f)=>a+vef(f),0);
+        // transferências de outras contas PARA o cofre (entre cofres não conta duas vezes)
+        const transfs=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="receita"&&inP(f));
         const partes=DIV_PARTES.map(pt=>{
           const ids=idsDe(pt.k);
           const lista=transfs.filter(t=>ids.has(t.contaId)&&!ids.has(origemDe(t)));
           const deFora=lista.filter(t=>!todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
           const remIn=lista.filter(t=>todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
           // remanejado deste cofre para o cofre de OUTRA parte (sai daqui; já conta lá)
-          const saidas=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="despesa"&&inPerFin(f)&&ids.has(f.contaId)&&(()=>{const d=destinoDe(f);return d&&todosCofres.has(d)&&!ids.has(d);})());
+          const saidas=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="despesa"&&inP(f)&&ids.has(f.contaId)&&(()=>{const d=destinoDe(f);return d&&todosCofres.has(d)&&!ids.has(d);})());
           const remOut=saidas.reduce((a,t)=>a+Number(t.value||0),0);
           const enviado=deFora+remIn-remOut;
           const pctRef=Number(dv.pct[pt.k])||0;
@@ -14096,11 +14122,26 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
           const saldo=(contas||[]).filter(c=>ids.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
           return{...pt,ids,enviado,deFora,remIn,remOut,pctRef,ref,pctReal:entrou>0?enviado/entrou*100:0,dif:enviado-ref,saldo,qtd:lista.length};
         });
-        const somaPct=DIV_PARTES.reduce((a,pt)=>a+(Number(dv.pct[pt.k])||0),0);
-        const semCofre=DIV_PARTES.every(pt=>!(dv.contas[pt.k]||[]).length);
         const naoSeparado=entrou-partes.reduce((a,x)=>a+x.deFora,0);
         // gasto pessoal = despesas marcadas como Pessoal e já pagas no período (de qualquer conta) — comparado com a margem "Para você"
-        const gastoPessoal=financePer.filter(f=>f.type==="despesa"&&f.pago&&(f.tipoNegocio||"Artesanato")==="Pessoal").reduce((a,f)=>a+vef(f),0);
+        const gastoPessoal=lancP.filter(f=>f.type==="despesa"&&f.pago&&(f.tipoNegocio||"Artesanato")==="Pessoal").reduce((a,f)=>a+vef(f),0);
+        const temMov=entrou>0||gastoPessoal>0||partes.some(x=>x.qtd>0||x.remOut>0);
+        return{entrou,partes,naoSeparado,gastoPessoal,temMov};
+        };
+        const {entrou,partes,naoSeparado,gastoPessoal}=calcDiv(inPerFin);
+        // Ano / Geral: tabela mês a mês (somar tudo num número só confunde)
+        const modoTabela=per==="ano"||per==="geral";
+        const mesDe=(f)=>String((f.pago?(f.dataPagamento||f.date):(f.dataVencimento||f.date))||"").slice(0,7);
+        const mesesTab=(()=>{
+          if(!modoTabela)return[];
+          const hm=pjMesHoje();
+          if(per==="ano"){const fim=String(ano)===hm.slice(0,4)?hm:`${ano}-12`;return pjMesesEntre(`${ano}-01`,fim);}
+          const ini=(finance||[]).filter(f=>f&&f.pago&&((f.type==="receita"&&!f.isTransferencia&&(f.tipoNegocio||"Artesanato")!=="Pessoal")||(f.isTransferencia&&todosCofres.has(f.contaId)))).map(mesDe).filter(m=>/^\d{4}-\d{2}$/.test(m)).sort()[0];
+          return ini?pjMesesEntre(ini<hm?ini:hm,hm):[];
+        })();
+        const linhasTab=mesesTab.map(m=>({m,...calcDiv(f=>mesDe(f)===m)})).filter(l=>l.temMov).reverse();
+        const somaPct=DIV_PARTES.reduce((a,pt)=>a+(Number(dv.pct[pt.k])||0),0);
+        const semCofre=DIV_PARTES.every(pt=>!(dv.contas[pt.k]||[]).length);
         return <Card style={{marginBottom:14}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap",marginBottom:4}}>
             <h3 style={{fontSize:14}}>Divisão das receitas {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
@@ -14129,7 +14170,47 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
             {Math.round(somaPct)!==100&&<div style={{fontSize:11,color:C.vermelho,marginTop:8}}>⚠ Os percentuais somam {somaPct}% — o normal é somar 100%.</div>}
           </div>}
 
-          {semCofre?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Para ver o resumo, clique em <b>⚙ Cofres e percentuais</b> e marque qual conta é o cofre de cada parte.</div>:<>
+          {semCofre?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Para ver o resumo, clique em <b>⚙ Cofres e percentuais</b> e marque qual conta é o cofre de cada parte.</div>:modoTabela?<>
+            <div style={{fontSize:11,color:C.oliva,marginBottom:8}}>Mês a mês ({per==="ano"?`ano de ${ano}`:"todo o histórico"}). Cada % é sobre o que entrou naquele mês. Para ver os detalhes de um mês, use o filtro <b>Mês</b>.</div>
+            {linhasTab.length===0?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Nenhum movimento no período.</div>:
+            <div style={{overflowX:"auto"}}>
+              <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,color:C.cafe}}>
+                <thead><tr style={{background:C.linho}}>
+                  <th style={{textAlign:"left",padding:"6px 8px"}}>Mês</th>
+                  <th style={{textAlign:"right",padding:"6px 8px"}}>Entrou</th>
+                  {DIV_PARTES.map(pt=><th key={pt.k} style={{textAlign:"right",padding:"6px 8px",color:pt.cor}}>{pt.ic} {pt.l}<div style={{fontWeight:400,fontSize:9,color:C.oliva}}>ref. {dv.pct[pt.k]}%</div></th>)}
+                  <th style={{textAlign:"right",padding:"6px 8px"}}>Gasto pessoal<div style={{fontWeight:400,fontSize:9,color:C.oliva}}>x margem {dv.pct.voce}%</div></th>
+                  <th style={{textAlign:"right",padding:"6px 8px"}}>Não separado</th>
+                </tr></thead>
+                <tbody>
+                  {linhasTab.map(l=>{const margem=Math.round(l.entrou*(Number(dv.pct.voce)||0))/100;const sobra=margem-l.gastoPessoal;return(
+                  <tr key={l.m} style={{borderTop:`1px solid ${C.linho}`}}>
+                    <td style={{padding:"6px 8px",fontWeight:600}}>{pjMesTxt(l.m)}</td>
+                    <td style={{textAlign:"right",padding:"6px 8px",fontWeight:600}}>{fmtBRL(l.entrou)}</td>
+                    {l.partes.map(x=>{const perto=l.entrou>0&&Math.abs(x.pctReal-x.pctRef)<=3;return(
+                      <td key={x.k} style={{textAlign:"right",padding:"6px 8px"}}>
+                        <div>{fmtBRL(x.enviado)}</div>
+                        <div style={{fontSize:10,fontWeight:700,color:l.entrou>0?(perto?"#2E6B2E":x.enviado<0?C.vermelho:C.oliva):C.oliva}}>{l.entrou>0?`${Math.round(x.pctReal)}%`:"—"}</div>
+                      </td>);})}
+                    <td style={{textAlign:"right",padding:"6px 8px"}}>
+                      <div>{fmtBRL(l.gastoPessoal)}</div>
+                      <div style={{fontSize:10,fontWeight:700,color:sobra>=0?"#2E6B2E":C.vermelho}}>{sobra>=0?`cabe ${fmtBRL(sobra)}`:`passou ${fmtBRL(-sobra)}`}</div>
+                    </td>
+                    <td style={{textAlign:"right",padding:"6px 8px",color:C.oliva}}>{fmtBRL(l.naoSeparado)}</td>
+                  </tr>);})}
+                  {linhasTab.length>1&&(()=>{const tE=linhasTab.reduce((a,l)=>a+l.entrou,0);const tG=linhasTab.reduce((a,l)=>a+l.gastoPessoal,0);const mT=Math.round(tE*(Number(dv.pct.voce)||0))/100;return(
+                  <tr style={{borderTop:`2px solid ${C.areia}`,background:"#FBF8F3",fontWeight:700}}>
+                    <td style={{padding:"6px 8px"}}>Total</td>
+                    <td style={{textAlign:"right",padding:"6px 8px"}}>{fmtBRL(tE)}</td>
+                    {DIV_PARTES.map((pt,i)=>{const tv=linhasTab.reduce((a,l)=>a+l.partes[i].enviado,0);return <td key={pt.k} style={{textAlign:"right",padding:"6px 8px"}}><div>{fmtBRL(tv)}</div><div style={{fontSize:10,color:C.oliva}}>{tE>0?`${Math.round(tv/tE*100)}%`:"—"}</div></td>;})}
+                    <td style={{textAlign:"right",padding:"6px 8px"}}><div>{fmtBRL(tG)}</div><div style={{fontSize:10,color:mT-tG>=0?"#2E6B2E":C.vermelho}}>{mT-tG>=0?`cabe ${fmtBRL(mT-tG)}`:`passou ${fmtBRL(tG-mT)}`}</div></td>
+                    <td style={{textAlign:"right",padding:"6px 8px"}}>{fmtBRL(linhasTab.reduce((a,l)=>a+l.naoSeparado,0))}</td>
+                  </tr>);})()}
+                </tbody>
+              </table>
+            </div>}
+            <div style={{fontSize:10,color:C.oliva,marginTop:8}}>Saldo hoje nos cofres: {DIV_PARTES.map((pt,i)=><span key={pt.k}>{i?" · ":""}{pt.l} <b style={{color:C.cafe}}>{fmtBRL(partes[i].saldo)}</b></span>)}</div>
+          </>:<>
           <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 0 10px"}}><span style={{color:C.oliva}}>Entrou dos negócios (recebido)</span><b>{fmtBRL(entrou)}</b></div>
           <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
             {partes.map(x=>{const perto=Math.abs(x.pctReal-x.pctRef)<=3;return(
