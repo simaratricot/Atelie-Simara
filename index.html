@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v159 · 2026-12-04 painel-filtros-participante-resumo-conta-padrao";
+const APP_BUILD = "v161 · 2026-12-04 fatura-data-compra";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -187,6 +187,29 @@ const calcProximaEntrega = (orders, produto, config) => {
   return { novaEntrega, diasProd, buffer, envio, base };
 };
 const waMsg = txt => encodeURIComponent(txt);
+// ─── WhatsApp ───
+// corrige o número (coloca o 55 do Brasil quando vier só DDD + número)
+function waAjustaUrl(url){try{const m=String(url).match(/^https:\/\/wa\.me\/(\d*)(.*)$/);if(!m)return url;let d=m[1];if(d&&d.length>=10&&d.length<=11)d="55"+d;return `https://wa.me/${d}${m[2]}`;}catch(e){return url;}}
+// abre o WhatsApp; se o navegador bloquear a nova aba, mostra um botão para abrir com um clique
+function waAbrirUrl(url){
+  const u=waAjustaUrl(url);let w=null;
+  try{w=window.open(u,"_blank");}catch(e){}
+  if(!w){try{
+    const old=document.getElementById("wa-fallback");if(old)old.remove();
+    const box=document.createElement("div");box.id="wa-fallback";
+    box.style.cssText="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:#2C1810;color:#fff;padding:12px 16px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center;font:13px sans-serif;max-width:92vw";
+    box.innerHTML='<span>O navegador bloqueou a abertura do WhatsApp.</span>';
+    const a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener";a.textContent="📲 Abrir WhatsApp";
+    a.style.cssText="background:#25D366;color:#fff;padding:7px 12px;border-radius:6px;text-decoration:none;font-weight:700;white-space:nowrap";
+    a.onclick=()=>setTimeout(()=>box.remove(),300);
+    const x=document.createElement("button");x.textContent="✕";x.style.cssText="background:none;border:none;color:#fff;font-size:16px;cursor:pointer";x.onclick=()=>box.remove();
+    box.appendChild(a);box.appendChild(x);document.body.appendChild(box);
+    setTimeout(()=>{try{box.remove();}catch(e){}},30000);
+  }catch(e){}}
+  return w;
+}
+// celular: usa o "compartilhar" do aparelho (escolhe o WhatsApp). Computador: baixa o arquivo e abre a conversa.
+const waEhCelular=()=>/Android|iPhone|iPad|iPod|Mobile/i.test((typeof navigator!=="undefined"&&navigator.userAgent)||"");
 const dayOfYear = () => Math.floor((new Date()-new Date(new Date().getFullYear(),0,0))/864e5);
 
 // ─── STATUS ───────────────────────────────────────────────────────────────────
@@ -1822,7 +1845,7 @@ const Dashboard = ({jornada,notasDia,setNotasDia,orders,finance,stockSup,frases,
           <div key={c.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0"}}>
             <div style={{width:30,height:30,borderRadius:"50%",background:`linear-gradient(135deg,${C.areia},${C.dourado})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:C.cafe,flexShrink:0}}>{c.name.slice(0,2)}</div>
             <div style={{flex:1,fontSize:13,fontWeight:700}}>{c.name}</div>
-            {c.phone&&<Btn sm v="oliva" onClick={()=>window.open(`https://wa.me/${c.phone.replace(/\D/g,"")}?text=${waMsg(`Olá ${c.name.split(" ")[0]}! 🎂🤎\n\nDesejo que seu dia seja tão especial quanto você!\n\nCom carinho,\n${BRAND}`)}`)}>💬 Parabéns</Btn>}
+            {c.phone&&<Btn sm v="oliva" onClick={()=>waAbrirUrl(`https://wa.me/${c.phone.replace(/\D/g,"")}?text=${waMsg(`Olá ${c.name.split(" ")[0]}! 🎂🤎\n\nDesejo que seu dia seja tão especial quanto você!\n\nCom carinho,\n${BRAND}`)}`)}>💬 Parabéns</Btn>}
           </div>
         ))}
       </Card>}
@@ -2384,7 +2407,7 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
               <div style={{fontSize:11,color:C.cafe,wordBreak:"break-all",marginBottom:8}}>{linkProduto(arteProd)}</div>
               <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 <Btn sm v="ghost" onClick={()=>copiarLinkProduto(arteProd)}>📋 Copiar link</Btn>
-                <Btn sm onClick={()=>window.open(`https://wa.me/?text=${encodeURIComponent(`Olá! 🤎 Olha essa peça: ${arteProd.name}\nVeja as opções de tamanho e cor e faça seu pedido:\n${linkProduto(arteProd)}`)}`)}>📲 Enviar por WhatsApp</Btn>
+                <Btn sm onClick={()=>waAbrirUrl(`https://wa.me/?text=${encodeURIComponent(`Olá! 🤎 Olha essa peça: ${arteProd.name}\nVeja as opções de tamanho e cor e faça seu pedido:\n${linkProduto(arteProd)}`)}`)}>📲 Enviar por WhatsApp</Btn>
               </div>
             </div>
           </div>
@@ -3063,7 +3086,7 @@ const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,co
     const pF=o.precoFinal||o.price;
     const saldo=Math.max(0,pF-(o.valorPago||0));
     const msg=`Olá, ${o.client.split(" ")[0]}! 🤎\n\n*Pedido confirmado!*\n\nNº: ${o.id}\nProduto: ${o.product}\nCor: ${o.color||"—"} · Tamanho: ${o.size||"—"}\nValor: ${fmtBRL(pF)}${o.desconto>0?`\nDesconto: -${o.tipoDesc==="pct"?o.desconto+"%":fmtBRL(o.desconto)}`:""}${o.condicao==="Com entrada"?`\nEntrada: ${fmtBRL(o.entrada)}\nSaldo: ${fmtBRL(saldo)}\nData limite saldo: ${fmtDate(o.dataSaldo||o.delivery)}`:""}${o.condicao==="Parcelado"&&o.parcelas?.length?`\nParcelas:\n${o.parcelas.map(p=>`  ${p.n}ª: ${fmtBRL(p.valor)} em ${fmtDate(p.data)}`).join("\n")}`:""}\nFila: ${o.position}ª\nEntrega: ${fmtDate(o.delivery)}\n\n${BRAND}`;
-    window.open(`https://wa.me/${o.phone?.replace(/\D/g,"")}?text=${waMsg(msg)}`);
+    waAbrirUrl(`https://wa.me/${o.phone?.replace(/\D/g,"")}?text=${waMsg(msg)}`);
   };
 
   const counts=[["Na fila",orders.filter(emFila).length],["Prontos p/ envio",orders.filter(o=>o.status==="Pronto para envio").length],["Concluídos",orders.filter(o=>["Concluído","Enviado"].includes(o.status)).length],["Cancelados",orders.filter(o=>o.status==="Cancelado").length]];
@@ -3981,11 +4004,12 @@ const ConviteAgenda=({comp,onClose})=>{
     try{
       const fi=new File([img.blob],nome+".png",{type:"image/png"});const fc=new File([icsBlob()],nome+".ics",{type:"text/calendar"});
       const texto=cvTexto(comp,o);
-      if(navigator.canShare&&navigator.canShare({files:[fi,fc]})){await navigator.share({files:[fi,fc],text:texto});return;}
-      if(navigator.canShare&&navigator.canShare({files:[fi]})){await navigator.share({files:[fi],text:texto});return;}
+      if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[fi,fc]})){await navigator.share({files:[fi,fc],text:texto});return;}
+      if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[fi]})){await navigator.share({files:[fi],text:texto});return;}
     }catch(e){if(e&&e.name==="AbortError")return;}
     baixarImg();baixarIcs();try{navigator.clipboard.writeText(cvTexto(comp,o));}catch(e){}
-    showSavedGlobal("Cartão e convite baixados, mensagem copiada. É só anexar no WhatsApp.");
+    waAbrirUrl(`https://wa.me/${String(comp.telefone||comp.phone||comp.whatsapp||"").replace(/\D/g,"")}?text=${encodeURIComponent(cvTexto(comp,o))}`);
+    showSavedGlobal("Cartão e convite baixados — anexe na conversa do WhatsApp.");
   };
   return(<Modal title="📨 Enviar agendamento" onClose={onClose} wide>
     {!ok&&<div style={{padding:12,background:"#FDECEA",color:C.vermelho,borderRadius:6,fontSize:13}}>Este compromisso precisa de data e horário (ex.: 08:00) para gerar o agendamento.</div>}
@@ -4885,6 +4909,11 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         cartoes.map(cartao=>{
           const competencias=[...new Set(finance.filter(f=>f.type==="despesa"&&f.formaPagamento==="Cartão de crédito"&&f.cartaoContaId===cartao.id).map(f=>f.competencia).filter(Boolean))].sort();
           const faturasDoCartao=faturas.filter(f=>f.cartaoContaId===cartao.id).sort((a,b)=>b.competencia.localeCompare(a.competencia));
+          // data real da compra: nas parceladas é a data da 1ª parcela (as outras ficam com a data deslocada mês a mês)
+          const iniCompra={};
+          finance.forEach(x=>{if(x&&x.compraId&&x.date&&(!iniCompra[x.compraId]||x.date<iniCompra[x.compraId]))iniCompra[x.compraId]=x.date;});
+          const dataCompraDe=(x)=>(x.compraId&&iniCompra[x.compraId])||x.date||"";
+          const dataCurta=(d)=>d?`${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(2,4)}`:"—";
           return(
           <Card key={cartao.id} style={{marginBottom:16}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
@@ -4892,18 +4921,20 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               <div style={{fontSize:11,color:C.oliva}}>Limite usado: <b>{maskBRL(fcLimiteUsado(cartao.id))}</b> / {maskBRL(cartao.limite||0)}</div>
             </div>
             {competencias.filter(comp=>fcItensFatura(cartao.id,comp).length>0).map(comp=>{
-              const itens=fcItensFatura(cartao.id,comp);
+              const itens=[...fcItensFatura(cartao.id,comp)].sort((a,b)=>dataCompraDe(a).localeCompare(dataCompraDe(b))||String(a.desc||"").localeCompare(String(b.desc||"")));
               const total=itens.reduce((a,f)=>a+vef(f),0);
+              const ultimaCompra=itens.filter(f=>!/\((?:[2-9]|\d{2,})\/\d+\)\s*$/.test(String(f.desc||""))).map(dataCompraDe).filter(Boolean).sort().pop();
               return(
                 <div key={comp} style={{background:C.linho,borderRadius:6,padding:"10px 14px",marginBottom:8}}>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-                    <span style={{fontSize:12,fontWeight:700}}>{pfCompetenciaLabel(comp)} — {itens.length} lançamento{itens.length!==1?"s":""}</span>
+                    <span style={{fontSize:12,fontWeight:700}}>{pfCompetenciaLabel(comp)} — {itens.length} lançamento{itens.length!==1?"s":""}{ultimaCompra&&<span style={{fontWeight:400,color:C.oliva}}> · última compra lançada: <b style={{color:C.cafe}}>{fmtDate(ultimaCompra)}</b></span>}</span>
                     <div style={{display:"flex",gap:8,alignItems:"center"}}>
                       <span style={{fontSize:13,fontWeight:700,color:C.dourado}}>{maskBRL(total)}</span>
                       <Btn sm onClick={()=>fecharFatura(cartao,comp)}>Fechar fatura</Btn>
                     </div>
                   </div>
-                  {itens.map(f=><div key={f.id} style={{fontSize:11,color:C.oliva,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"2px 0",gap:6}}><span style={{flex:1,minWidth:0}}>{f.desc}</span><span>{fmtBRL(f.value)}</span><span style={{display:"flex",gap:2}}><button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button><button title="Excluir" onClick={()=>excluirLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>🗑</button></span></div>)}
+                  {itens.length>0&&<div style={{fontSize:9,color:C.oliva,display:"flex",gap:6,padding:"2px 0 4px",textTransform:"uppercase",letterSpacing:"1px",fontWeight:700,borderBottom:`1px solid ${C.areia}`,marginBottom:2}}><span style={{width:62}}>Compra</span><span style={{flex:1}}>Descrição</span><span>Valor</span><span style={{width:40}}/></div>}
+                  {itens.map(f=><div key={f.id} style={{fontSize:11,color:C.oliva,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"2px 0",gap:6}}><span style={{width:62,color:C.cafe,fontVariantNumeric:"tabular-nums"}} title={f.compraId?"Data da compra (1ª parcela)":"Data da compra"}>{dataCurta(dataCompraDe(f))}</span><span style={{flex:1,minWidth:0}}>{f.desc}</span><span>{fmtBRL(f.value)}</span><span style={{display:"flex",gap:2}}><button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button><button title="Excluir" onClick={()=>excluirLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>🗑</button></span></div>)}
                 </div>
               );
             })}
@@ -6209,9 +6240,9 @@ const HistoricoImagem=({cliente,orders,finance,onClose})=>{
   const baixar=()=>{const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
   const compartilhar=async()=>{
     try{const f=new File([img.blob],nomeArq,{type:"image/png"});
-      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`Resumo de compras — ${cliente.name}`});return;}
+      if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`Resumo de compras — ${cliente.name}`});return;}
     }catch(e){if(e&&e.name==="AbortError")return;}
-    baixar();showSavedGlobal("Imagem baixada — é só anexar no WhatsApp.");
+    baixar();waAbrirUrl(`https://wa.me/${String((cliente&&(cliente.phone||cliente.telefone))||"").replace(/\D/g,"")}?text=${encodeURIComponent(`Resumo de compras — ${cliente.name}`)}`);showSavedGlobal("Imagem baixada — anexe na conversa do WhatsApp.");
   };
   return(
     <Modal title={`🖼️ Resumo em imagem — ${cliente.name}`} onClose={onClose} wide>
@@ -6244,8 +6275,8 @@ const PedidoCopiaImagem=({cliente,itens,onClose,titulo})=>{
   const baixar=()=>{if(!img)return;const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
   const compartilhar=async()=>{
     if(!img)return;
-    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`${itens.length>1?"Pedidos":"Cópia do pedido"} — ${cliente.name}`});return;}}catch(e){if(e&&e.name==="AbortError")return;}
-    baixar();showSavedGlobal("Imagem baixada — é só anexar no WhatsApp.");
+    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:`${itens.length>1?"Pedidos":"Cópia do pedido"} — ${cliente.name}`});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    baixar();waAbrirUrl(`https://wa.me/${String((cliente&&(cliente.phone||cliente.telefone))||"").replace(/\D/g,"")}?text=${encodeURIComponent(`${itens.length>1?"Pedidos":"Cópia do pedido"} — ${cliente.name}`)}`);showSavedGlobal("Imagem baixada — anexe na conversa do WhatsApp.");
   };
   return(<Modal title={`🖼️ ${itens.length>1?`${itens.length} pedidos`:"Cópia do pedido"} — ${cliente.name}`} onClose={onClose} wide>
     <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13,color:C.cafe,marginBottom:8}}><input type="checkbox" checked={mostrarParc} onChange={e=>{setImg(null);setMostrarParc(e.target.checked);}}/>Mostrar parcelas (com vencimento, valor pago e saldo)</label>
@@ -6387,7 +6418,7 @@ const ResumoCliente = ({cliente,orders=[],finance=[],onClose}) => {
   const trocar=(m)=>{setModo(m);setTxt(m==="cobranca"?msgCobranca:msgResumo);};
   const enviar=()=>{
     if(!cliente.phone){alert("Esta cliente não tem telefone cadastrado.");return;}
-    window.open(`https://wa.me/${waNumero(cliente.phone)}?text=${encodeURIComponent(txt)}`);
+    waAbrirUrl(`https://wa.me/${waNumero(cliente.phone)}?text=${encodeURIComponent(txt)}`);
   };
   return(
     <Modal title={`Resumo — ${cliente.name}`} onClose={onClose} wide>
@@ -6474,7 +6505,7 @@ const Clients = ({clients,setClients,orders,config,finance=[]}) => {
               </div>
             </div>
             <div style={{display:"flex",gap:6,flexShrink:0}}>
-              {c.phone&&<button onClick={()=>window.open(`https://wa.me/${c.phone?.replace(/\D/g,"")}`)} style={{fontSize:11,background:"none",border:`1px solid ${C.areia}`,borderRadius:4,padding:"4px 8px",cursor:"pointer",color:C.oliva}}>💬</button>}
+              {c.phone&&<button onClick={()=>waAbrirUrl(`https://wa.me/${c.phone?.replace(/\D/g,"")}`)} style={{fontSize:11,background:"none",border:`1px solid ${C.areia}`,borderRadius:4,padding:"4px 8px",cursor:"pointer",color:C.oliva}}>💬</button>}
               {!isForn&&<Btn sm v="ghost" onClick={()=>setResumoCli(c)}>📄 Resumo</Btn>}
               <Btn sm v="ghost" onClick={()=>{setForm({...EF2,...c});setModal("edit");}}>✎</Btn>
             </div>
@@ -8546,7 +8577,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
   const enviarCobranca=()=>{
     if(!cobr)return;
     if(!cobr.tel){alert("Cliente sem WhatsApp cadastrado. Copie o texto e envie manualmente.");return;}
-    const d=cobr.tel;window.open(`https://wa.me/${d.length<=11?"55"+d:d}?text=${encodeURIComponent(cobr.txt)}`,"_blank");
+    const d=cobr.tel;waAbrirUrl(`https://wa.me/${d.length<=11?"55"+d:d}?text=${encodeURIComponent(cobr.txt)}`,"_blank");
     upd(pp=>pcEv(pp,"orcamento",`Cobrança enviada: ${cobr.n} lançamento(s), ${fmtBRL(cobr.total)}`));
   };
   const copiarCobranca=()=>{try{navigator.clipboard.writeText(cobr.txt);showSavedGlobal("Texto copiado!");}catch(e){alert("Não consegui copiar. Selecione o texto e copie manualmente.");}};
@@ -8620,10 +8651,10 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
   const baixarDoc=()=>{if(!docPrev)return;const url=URL.createObjectURL(docPrev.file);const a=document.createElement("a");a.href=url;a.download=docPrev.file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);};
   const enviarDoc=async()=>{
     const d=docPrev;if(!d)return;
-    try{if(navigator.canShare&&navigator.canShare({files:[d.file]})){await navigator.share({files:[d.file],text:d.texto});setModal(null);setDocPrev(null);return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    try{if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[d.file]})){await navigator.share({files:[d.file],text:d.texto});setModal(null);setDocPrev(null);return;}}catch(e){if(e&&e.name==="AbortError")return;}
     baixarDoc();
     if(!d.tel){alert("Cliente sem WhatsApp cadastrado — o arquivo foi baixado, é só anexar na conversa.");setModal(null);setDocPrev(null);return;}
-    window.open(`https://wa.me/${d.tel}?text=${encodeURIComponent(d.texto)}`,"_blank");
+    waAbrirUrl(`https://wa.me/${d.tel}?text=${encodeURIComponent(d.texto)}`,"_blank");
     showSavedGlobal("Arquivo baixado — anexe na conversa do WhatsApp.");
   };
 
@@ -12488,7 +12519,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     } else if(tipo==="mes"&&extra){
       msg=legendaArquivo(p,"mes",null,extra).replace("O espelho do lançamento segue em anexo. ","");
     } else return;
-    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`);
+    waAbrirUrl(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`);
   };
 
   // ===== ENVIO DO ESPELHO DO DOCUMENTO (PDF / IMAGEM) =====
@@ -12576,13 +12607,13 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
   const enviarArquivo=async()=>{
     const d=wppDoc;if(!d)return;
     try{
-      if(navigator.canShare&&navigator.canShare({files:[d.file]})){
+      if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[d.file]})){
         await navigator.share({files:[d.file],text:d.texto});
         setModal(null);setWppDoc(null);return;
       }
     }catch(e){ if(e&&e.name==="AbortError")return; }
     baixarArquivo();
-    window.open(`https://wa.me/${d.tel||""}?text=${encodeURIComponent(d.texto)}`,"_blank");
+    waAbrirUrl(`https://wa.me/${d.tel||""}?text=${encodeURIComponent(d.texto)}`,"_blank");
     showSavedGlobal("Arquivo baixado — anexe na conversa do WhatsApp.");
   };
   const enviarDoc=(tipo,extra)=>{
@@ -15014,7 +15045,7 @@ const FichaPedido = ({order,products,onClose,config}) => {
   const shareWA=()=>{
     const itensStr=itens.map(i=>`  • ${i.product}${i.color&&i.color!=="—"?` · ${i.color}`:""}${i.size&&i.size!=="—"?` · ${i.size}`:""}${i.qty>1?` (${i.qty}x)`:""} — ${fmtBRL(Number(i.price)*Number(i.qty||1))}`).join("\n");
     const msg=`🤎 *Ficha do Pedido ${order.id}*\n\nCliente: ${order.client}\n\n*Produtos:*\n${itensStr}\n\nValor total: ${fmtBRL(pF)}${order.desconto>0?`\nDesconto: -${order.tipoDesc==="pct"?order.desconto+"%":fmtBRL(order.desconto)}`:""}${order.taxaEnvio>0?`\nFrete: ${fmtBRL(order.taxaEnvio)}`:""}${order.condicao==="Com entrada"?`\nEntrada: ${fmtBRL(order.entrada)} em ${fmtDate(order.dataEntradaPag)}\nSaldo: ${fmtBRL(saldo)}`:""}${order.condicao==="Parcelado"&&order.parcelas?.length?`\nParcelas:\n${order.parcelas.map(x=>`  ${x.n}ª: ${fmtBRL(x.valor)} em ${fmtDate(x.data)}`).join("\n")}`:""}\nMedidas: ${order.measures||"—"}\nEntrega: ${fmtDate(order.delivery)}\nFila: ${order.position}ª\n\n${BRAND}`;
-    window.open(`https://wa.me/${order.phone?.replace(/\D/g,"")}?text=${waMsg(msg)}`);
+    waAbrirUrl(`https://wa.me/${order.phone?.replace(/\D/g,"")}?text=${waMsg(msg)}`);
   };
 
   return(
@@ -15227,7 +15258,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
             <button key={k} className="nav-link" onClick={()=>{setSecao(k);document.getElementById(`sec-${k}`)?.scrollIntoView({behavior:"smooth"});}} style={{color:secao===k?P.roxo:P.marinho,fontWeight:secao===k?600:400,borderBottom:secao===k?`2px solid ${P.roxo}`:"none",paddingBottom:2}}>{l}</button>
           ))}
         </div>
-        <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:24,padding:"8px 18px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>💬 Falar comigo</button>
+        <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:24,padding:"8px 18px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>💬 Falar comigo</button>
       </nav>
 
       {/* HERO */}
@@ -15243,7 +15274,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:16,color:`${P.lilas}cc`,fontStyle:"italic",lineHeight:1.7,marginBottom:36}}>Peças autorais que carregam histórias,<br/>acolhem e transformam momentos.</p>
           <div style={{display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap"}}>
             <button onClick={()=>document.getElementById("sec-destaques")?.scrollIntoView({behavior:"smooth"})} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:30,padding:"14px 32px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase",boxShadow:`0 4px 20px ${P.roxo}55`}}>Conhecer o ateliê ›</button>
-            <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{background:"transparent",color:"#FDFAFF",border:`1.5px solid rgba(253,250,255,0.35)`,borderRadius:30,padding:"14px 32px",fontSize:11,fontWeight:400,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase"}}>Fazer encomenda</button>
+            <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:"transparent",color:"#FDFAFF",border:`1.5px solid rgba(253,250,255,0.35)`,borderRadius:30,padding:"14px 32px",fontSize:11,fontWeight:400,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase"}}>Fazer encomenda</button>
           </div>
         </div>
         {/* Indicador scroll */}
@@ -15305,7 +15336,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
             <div style={{fontSize:9,color:P.roxo,letterSpacing:"4px",textTransform:"uppercase",marginBottom:10,fontWeight:500}}>Feito especialmente ♡</div>
             <h2 style={{fontFamily:"'Cormorant Garamond',serif",fontSize:32,fontWeight:400,color:P.marinho,lineHeight:1.2,marginBottom:14}}>Sob<br/>encomenda</h2>
             <p style={{fontSize:12,color:P.marinho,opacity:0.7,lineHeight:1.7,marginBottom:24}}>Peças feitas com calma,<br/>do seu jeitinho.</p>
-            <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{background:P.marinho,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>Fazer encomenda</button>
+            <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:P.marinho,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>Fazer encomenda</button>
           </div>
           <div style={{flex:1,minWidth:260}}>
             <div className="cg-mobile" style={{gridTemplateColumns:"repeat(2,1fr)"}}>
@@ -15377,7 +15408,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
             <div style={{width:32,height:1,background:P.roxo}}/>
             <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:15,fontStyle:"italic",color:`${P.lilas}cc`,lineHeight:1.8,whiteSpace:"pre-line"}}>{config.sobreMim}</p>
             <div style={{display:"flex",gap:10,flexWrap:"wrap",justifyContent:"center",marginTop:8}}>
-              <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px"}}>💬 WhatsApp</button>
+              <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px"}}>💬 WhatsApp</button>
               {config.instagram&&<button onClick={()=>window.open(`https://instagram.com/${config.instagram?.replace("@","")}`)} style={{background:"transparent",color:P.lilas,border:`1px solid ${P.lilas}55`,borderRadius:24,padding:"10px 22px",fontSize:11,cursor:"pointer",letterSpacing:"1.5px"}}>📷 {config.instagram}</button>}
             </div>
           </div>
@@ -15390,7 +15421,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <div style={{width:40,height:1,background:P.roxo,margin:"0 auto 24px"}}/>
           <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:16,color:P.lilas,fontStyle:"italic",lineHeight:1.8,marginBottom:24}}>Obrigada por apoiar o trabalho artesanal.</p>
           <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:22,color:"#FDFAFF",fontStyle:"italic",fontWeight:300,lineHeight:1.5,marginBottom:32}}>"Sua escolha transforma sonhos em realidade."</p>
-          <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:30,padding:"14px 32px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase"}}>💬 Conversar comigo</button>
+          <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:30,padding:"14px 32px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase"}}>💬 Conversar comigo</button>
           <div style={{marginTop:40,paddingTop:24,borderTop:`1px solid rgba(216,180,206,0.2)`,fontSize:10,color:`${P.lilas}88`,letterSpacing:"2px"}}>© {new Date().getFullYear()} Ateliê Simara Lobui · Feito com amor e muitos pontos 💜</div>
         </div>
       </div>
@@ -15401,7 +15432,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <div style={{fontSize:16,fontWeight:600,marginBottom:16,color:P.marinho}}>📦 Rastrear pedido</div>
           <p style={{fontSize:13,color:P.marinho,opacity:0.7,marginBottom:16}}>Entre em contato pelo WhatsApp para acompanhar seu pedido.</p>
           <div style={{display:"flex",gap:8}}>
-            <button onClick={()=>window.open(`https://wa.me/${config.whatsapp}`)} style={{flex:1,background:P.roxo,color:"#fff",border:"none",borderRadius:6,padding:"10px",fontSize:12,fontWeight:600,cursor:"pointer"}}>💬 WhatsApp</button>
+            <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{flex:1,background:P.roxo,color:"#fff",border:"none",borderRadius:6,padding:"10px",fontSize:12,fontWeight:600,cursor:"pointer"}}>💬 WhatsApp</button>
             <button onClick={()=>setRastrear(false)} style={{padding:"10px 16px",background:"transparent",border:`1px solid ${P.lilas}`,borderRadius:6,cursor:"pointer",fontSize:12}}>Fechar</button>
           </div>
         </div>
@@ -15472,7 +15503,7 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
       setClients(prev=>[...(prev||[]),{id:uid(),name:dados.nome,phone:dados.phone,email:"",city:"",orders:1,total,vip:false,joined:today,origem:"Divulgação",segmento:"Artesanato"}]);
     }
     const msg=`🤎 *Novo pedido pelo catálogo!*\n\nPedido: ${id}\nCliente: ${dados.nome}\nWhatsApp: ${dados.phone}\nProduto: ${produto.name}\nCor: ${sel.cor||"—"} · Tamanho: ${sel.tamanho||"—"}\nEndereço: ${dados.endereco}\nPagamento: ${novo.payment}\nProduto: ${fmtBRL(preco)}\nFrete: ${fmtBRL(entrega.frete)}\nTotal: ${fmtBRL(total)}\nEntrega: ${entrega.prazo}\nFila: ${pos}ª · Previsão: ${fmtDate(del)}\n\n${BRAND}`;
-    window.open(`https://wa.me/${config.whatsapp}?text=${waMsg(msg)}`);
+    waAbrirUrl(`https://wa.me/${config.whatsapp}?text=${waMsg(msg)}`);
     setDone(novo);setStep("done");
   };
 
@@ -16698,10 +16729,10 @@ const Orcamentos = ({orcamentos=[],setOrcamentos,clients=[],setClients,setConsul
   const baixarDoc=()=>{if(!docPrev)return;const url=URL.createObjectURL(docPrev.file);const a=document.createElement("a");a.href=url;a.download=docPrev.file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);};
   const enviarDoc=async()=>{
     const d=docPrev;if(!d)return;
-    try{if(navigator.canShare&&navigator.canShare({files:[d.file]})){await navigator.share({files:[d.file],text:d.texto});setDocPrev(null);return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    try{if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[d.file]})){await navigator.share({files:[d.file],text:d.texto});setDocPrev(null);return;}}catch(e){if(e&&e.name==="AbortError")return;}
     baixarDoc();
     if(!d.tel||d.tel==="55"){alert("Cliente sem WhatsApp cadastrado — o arquivo foi baixado, é só anexar na conversa.");setDocPrev(null);return;}
-    window.open(`https://wa.me/${d.tel}?text=${encodeURIComponent(d.texto)}`,"_blank");
+    waAbrirUrl(`https://wa.me/${d.tel}?text=${encodeURIComponent(d.texto)}`,"_blank");
     showSavedGlobal("Arquivo baixado — anexe na conversa do WhatsApp.");
   };
 
