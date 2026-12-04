@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v161 · 2026-12-04 fatura-data-compra";
+const APP_BUILD = "v162 · 2026-12-04 cartao-igual-banco";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -4521,7 +4521,35 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
 
   // ── Cartão de crédito: competência/fatura (mesma lógica da antiga Contas Pessoais, adaptada pro Financeiro) ──
   const fcItensFatura=(cartaoContaId,competencia)=>finance.filter(f=>f.type==="despesa"&&f.formaPagamento==="Cartão de crédito"&&f.cartaoContaId===cartaoContaId&&f.competencia===competencia&&!f.faturaId);
-  const fcLimiteUsado=(cartaoContaId)=>finance.filter(f=>f.type==="despesa"&&f.formaPagamento==="Cartão de crédito"&&f.cartaoContaId===cartaoContaId&&!f.pago).reduce((a,f)=>a+vef(f),0);
+  // ── Cartão igual ao banco ──
+  // Pix/boleto no crédito usam o "limite Pix" (se o cartão tiver um); assinaturas só usam limite no mês em que são cobradas.
+  const fcEhPix=(f)=>f.usaLimitePix===true||(f.usaLimitePix===undefined&&/\bpix\b/i.test(String(f.desc||"")));
+  const fcEhAssin=(f)=>f.assinatura===true;
+  const fcResumoCartao=(cartao)=>{
+    const comp=pfCompetencia(cartao?.diaFechamento||1,today);
+    const itens=finance.filter(f=>f.type==="despesa"&&f.formaPagamento==="Cartão de crédito"&&f.cartaoContaId===cartao.id&&!f.pago);
+    const futAssin=(f)=>fcEhAssin(f)&&String(f.competencia||"")>comp;
+    const conta=itens.filter(f=>!futAssin(f));
+    const soma=(a)=>a.reduce((x,f)=>x+vef(f),0);
+    const temPixLim=Number(cartao.limitePix||0)>0;
+    const pixUsado=temPixLim?soma(conta.filter(fcEhPix)):0;
+    const usado=soma(conta)-pixUsado;
+    const comps=conta.map(f=>f.competencia).filter(Boolean).sort();
+    return{comp,
+      fechadas:soma(conta.filter(f=>String(f.competencia||"")<comp)),
+      atual:soma(conta.filter(f=>f.competencia===comp)),
+      proximas:soma(conta.filter(f=>String(f.competencia||"")>comp)),
+      usado,disponivel:Number(cartao.limite||0)-usado,
+      temPixLim,pixUsado,pixDisp:Number(cartao.limitePix||0)-pixUsado,
+      assinFut:soma(itens.filter(futAssin)),ate:comps.length?comps[comps.length-1]:null};
+  };
+  const fcLimiteUsado=(cartaoContaId)=>{const c=(contas||[]).find(x=>x.id===cartaoContaId);return c?fcResumoCartao(c).usado:0;};
+  // marca/desmarca o grupo todo (todas as parcelas da mesma compra, ou todos os meses da mesma assinatura)
+  const fcMarcarGrupo=(f,campo,valor)=>{
+    const base=String(f.desc||"").replace(/\s*\(\d+\/\d+\)\s*$/,"").trim();
+    const mesmo=(x)=>x.cartaoContaId===f.cartaoContaId&&x.formaPagamento==="Cartão de crédito"&&(f.compraId?x.compraId===f.compraId:String(x.desc||"").replace(/\s*\(\d+\/\d+\)\s*$/,"").trim()===base);
+    setFinance(prev=>prev.map(x=>mesmo(x)?{...x,[campo]:valor}:x));
+  };
   const fecharFatura=(cartao,competencia)=>{
     const itens=fcItensFatura(cartao.id,competencia);
     if(!itens.length||!setFaturas)return;
@@ -4581,7 +4609,8 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   const pagVencidos=finance.filter(f=>f.type==="despesa"&&isVencido(f)).length;
   const proxMesComp=(()=>{const d=new Date(today+"T00:00");const nd=new Date(d.getFullYear(),d.getMonth()+1,1);return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,"0")}`;})();
   const limiteTotalCartoes=cartoes.reduce((a,c)=>a+Number(c.limite||0),0);
-  const usadoTotalCartoes=cartoes.reduce((a,c)=>a+fcLimiteUsado(c.id),0);
+  const resumosCartoes=cartoes.map(c=>fcResumoCartao(c));
+  const usadoTotalCartoes=resumosCartoes.reduce((a,r)=>a+r.usado,0);
   const consumidoCompet=(comp)=>finance.filter(f=>f.type==="despesa"&&f.formaPagamento==="Cartão de crédito"&&cartoes.some(c=>c.id===f.cartaoContaId)&&f.competencia===comp).reduce((a,f)=>a+vef(f),0);
   const consumidoMesAtualCartoes=consumidoCompet(mesFmt);
   const consumidoProxMesCartoes=consumidoCompet(proxMesComp);
@@ -4754,8 +4783,17 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           }
           else if(tab==="cx")kpis=[{l:`Entrou ${plTxt}`,v:fmtBRL(entrouPer),c:"#FDFAFF"},{l:`Saiu ${plTxt}`,v:fmtBRL(saiuPer),c:"#FDFAFF"},{l:"Resultado",v:fmtBRL(entrouPer-saiuPer),c:entrouPer-saiuPer>=0?"#A5E6A5":"#FF8A80"},{l:"Saldo das contas",v:fmtBRL(contas.filter(c=>c.tipo!=="Cartão de crédito").reduce((a,c)=>a+Number(c.saldo||0),0)),c:"#D8B4CE"}];
           else if(ehCartoes){
-            const livre=Math.max(0,limiteTotalCartoes-usadoTotalCartoes);
-            kpis=[{l:"Limite total",v:fmtBRL(limiteTotalCartoes),c:"#FDFAFF"},{l:"Consumido",v:fmtBRL(usadoTotalCartoes),c:usadoTotalCartoes>limiteTotalCartoes*0.8&&limiteTotalCartoes>0?"#FF8A80":"#FDFAFF"},{l:"Disponível",v:fmtBRL(livre),c:"#D8B4CE"},{l:`Parcelas ${pfCompetenciaLabel(mesFmt)}`,v:fmtBRL(consumidoMesAtualCartoes),c:"#FDFAFF"},{l:`Parcelas ${pfCompetenciaLabel(proxMesComp)}`,v:fmtBRL(consumidoProxMesCartoes),c:"#FDFAFF"},{l:"Comprometido até",v:parcelamentoComprometidoAte?pfCompetenciaLabel(parcelamentoComprometidoAte):"—",c:"#D8B4CE"}];
+            const sr=(k)=>resumosCartoes.reduce((a,r)=>a+(r[k]||0),0);
+            const livre=limiteTotalCartoes-usadoTotalCartoes;
+            const limPixTot=cartoes.reduce((a,c)=>a+Number(c.limitePix||0),0);
+            const ate=resumosCartoes.map(r=>r.ate).filter(Boolean).sort().pop();
+            kpis=[{l:"Limite total",v:fmtBRL(limiteTotalCartoes),c:"#FDFAFF"},
+              {l:"Limite disponível",v:fmtBRL(livre),c:livre<0?"#FF8A80":"#A5E6A5"},
+              ...(sr("fechadas")>0?[{l:"Fatura fechada a pagar",v:fmtBRL(sr("fechadas")),c:"#FF8A80"}]:[]),
+              {l:"Fatura atual",v:fmtBRL(sr("atual")),c:"#FDFAFF"},
+              {l:"Próximas faturas",v:fmtBRL(sr("proximas")),c:"#FDFAFF"},
+              ...(limPixTot>0?[{l:"Limite Pix disponível",v:fmtBRL(sr("pixDisp")),c:"#D8B4CE"}]:[]),
+              {l:"Comprometido até",v:ate?pfCompetenciaLabel(ate):"—",c:"#D8B4CE"}];
           }
           else kpis=[{l:"Receber hoje",v:fmtBRL(recHojeVal),c:"#FDFAFF"},{l:"Pagar hoje",v:fmtBRL(pagHojeVal),c:pagHojeVal>0?"#FF8A80":"#FDFAFF"},{l:"Recebido no mês",v:fmtBRL(recMes),c:"#FDFAFF"},{l:"Pendente no mês",v:fmtBRL(pendMes),c:"#D8B4CE"}];
           return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:mob?8:12}}>
@@ -4918,8 +4956,21 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           <Card key={cartao.id} style={{marginBottom:16}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
               <h3 style={{fontSize:15}}>💳 {cartao.nome}</h3>
-              <div style={{fontSize:11,color:C.oliva}}>Limite usado: <b>{maskBRL(fcLimiteUsado(cartao.id))}</b> / {maskBRL(cartao.limite||0)}</div>
+              <div style={{fontSize:11,color:C.oliva}}>Limite: <b>{maskBRL(cartao.limite||0)}</b>{Number(cartao.limitePix||0)>0?<> · Limite Pix: <b>{maskBRL(cartao.limitePix)}</b></>:null}</div>
             </div>
+            {(()=>{const r=fcResumoCartao(cartao);const bloco=(l,v,cor,sub)=><div style={{flex:"1 1 130px",background:C.branco,border:`1px solid ${C.areia}`,borderRadius:6,padding:"8px 10px"}}><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px",fontWeight:700}}>{l}</div><div style={{fontSize:15,fontWeight:700,color:cor||C.cafe}}>{maskBRL(v)}</div>{sub&&<div style={{fontSize:10,color:C.oliva}}>{sub}</div>}</div>;return <>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:6}}>
+                {bloco("Limite disponível",r.disponivel,r.disponivel<0?C.vermelho:"#2E6B2E")}
+                {r.fechadas>0&&bloco("Fatura fechada a pagar",r.fechadas,C.vermelho)}
+                {bloco("Fatura atual",r.atual,C.cafe,pfCompetenciaLabel(r.comp))}
+                {bloco("Próximas faturas",r.proximas,C.cafe,"parcelas futuras")}
+                {r.temPixLim&&bloco("Limite Pix disponível",r.pixDisp,r.pixDisp<0?C.vermelho:C.cafe,`usado ${fmtBRL(r.pixUsado)}`)}
+              </div>
+              <div style={{fontSize:10,color:C.oliva,marginBottom:10,lineHeight:1.5}}>
+                {r.assinFut>0&&<>🔁 Assinaturas previstas nos próximos meses: <b>{maskBRL(r.assinFut)}</b> (não usam limite até serem cobradas). </>}
+                {!r.temPixLim&&cartoes.length>0&&<>Pix no crédito está usando o limite principal — se o banco der um limite Pix separado, informe em “Limite Pix/Saque” no cadastro do cartão.</>}
+              </div>
+            </>;})()}
             {competencias.filter(comp=>fcItensFatura(cartao.id,comp).length>0).map(comp=>{
               const itens=[...fcItensFatura(cartao.id,comp)].sort((a,b)=>dataCompraDe(a).localeCompare(dataCompraDe(b))||String(a.desc||"").localeCompare(String(b.desc||"")));
               const total=itens.reduce((a,f)=>a+vef(f),0);
@@ -4934,7 +4985,12 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                     </div>
                   </div>
                   {itens.length>0&&<div style={{fontSize:9,color:C.oliva,display:"flex",gap:6,padding:"2px 0 4px",textTransform:"uppercase",letterSpacing:"1px",fontWeight:700,borderBottom:`1px solid ${C.areia}`,marginBottom:2}}><span style={{width:62}}>Compra</span><span style={{flex:1}}>Descrição</span><span>Valor</span><span style={{width:40}}/></div>}
-                  {itens.map(f=><div key={f.id} style={{fontSize:11,color:C.oliva,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"2px 0",gap:6}}><span style={{width:62,color:C.cafe,fontVariantNumeric:"tabular-nums"}} title={f.compraId?"Data da compra (1ª parcela)":"Data da compra"}>{dataCurta(dataCompraDe(f))}</span><span style={{flex:1,minWidth:0}}>{f.desc}</span><span>{fmtBRL(f.value)}</span><span style={{display:"flex",gap:2}}><button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button><button title="Excluir" onClick={()=>excluirLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>🗑</button></span></div>)}
+                  {itens.map(f=><div key={f.id} style={{fontSize:11,color:C.oliva,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"2px 0",gap:6}}><span style={{width:62,color:C.cafe,fontVariantNumeric:"tabular-nums"}} title={f.compraId?"Data da compra (1ª parcela)":"Data da compra"}>{dataCurta(dataCompraDe(f))}</span><span style={{flex:1,minWidth:0}}>{f.desc}</span>
+                  <span style={{display:"flex",gap:3}}>
+                    <button title={fcEhPix(f)?"Usa o limite Pix — clique para tirar":"Marcar como Pix/boleto no crédito"} onClick={()=>fcMarcarGrupo(f,"usaLimitePix",!fcEhPix(f))} style={{fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:8,cursor:"pointer",border:`1px solid ${fcEhPix(f)?"#5B3A8C":C.areia}`,background:fcEhPix(f)?"#EDE3F5":"transparent",color:fcEhPix(f)?"#5B3A8C":"#B9A99A"}}>Pix</button>
+                    <button title={fcEhAssin(f)?"Assinatura — clique para tirar":"Marcar como assinatura mensal"} onClick={()=>fcMarcarGrupo(f,"assinatura",!fcEhAssin(f))} style={{fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:8,cursor:"pointer",border:`1px solid ${fcEhAssin(f)?"#2E6B5E":C.areia}`,background:fcEhAssin(f)?"#E3F0EC":"transparent",color:fcEhAssin(f)?"#2E6B5E":"#B9A99A"}}>🔁</button>
+                  </span>
+                  <span>{fmtBRL(f.value)}</span><span style={{display:"flex",gap:2}}><button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button><button title="Excluir" onClick={()=>excluirLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>🗑</button></span></div>)}
                 </div>
               );
             })}
@@ -5197,6 +5253,14 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                 <span style={{fontWeight:600}}>Parcelado</span>
               </label>
               {form.parcelado&&<Inp label="Número de parcelas" type="number" value={form.numParcelas||2} onChange={v=>setForm(f=>({...f,numParcelas:Number(v)||2}))}/>}
+              <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
+                <input type="checkbox" checked={form.assinatura||false} onChange={e=>setForm(f=>({...f,assinatura:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>
+                <span><b>🔁 Assinatura mensal</b> <span style={{fontSize:11,color:C.oliva}}>(Canva, Google One… só usa limite no mês da cobrança)</span></span>
+              </label>
+              <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
+                <input type="checkbox" checked={form.usaLimitePix===undefined?/\bpix\b/i.test(String(form.desc||"")):!!form.usaLimitePix} onChange={e=>setForm(f=>({...f,usaLimitePix:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>
+                <span><b>Pix/boleto no crédito</b> <span style={{fontSize:11,color:C.oliva}}>(usa o limite Pix do cartão)</span></span>
+              </label>
             </div>}
             <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
               <input type="checkbox" checked={form.fixa||false} onChange={e=>setForm(f=>({...f,fixa:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>
