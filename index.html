@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v158 · 2026-12-03 jornada-horarios-livres";
+const APP_BUILD = "v159 · 2026-12-04 painel-filtros-participante-resumo-conta-padrao";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1278,7 +1278,7 @@ const NAV_GROUPS=[
   {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
   {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
-  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_resumo,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_pagar_resumo,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
+  {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
   {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
   {label:"Minha Rotina",items:[NAV_BY_KEY.hoje,NAV_BY_KEY.agenda,NAV_BY_KEY.jornada,NAV_BY_KEY.metas,NAV_BY_KEY.diario,NAV_BY_KEY.projects]},
   {label:"Configurações",items:[NAV_BY_KEY.cfg_empresas,NAV_BY_KEY.cfg_backup]},
@@ -3394,7 +3394,7 @@ const BaixaForm = ({order,contas,onConfirm}) => {
   const saldoAb=Math.max(0,pF-(order.valorPago||0));
   const [valor,setValor]=useState(saldoAb);
   const [data,setData]=useState(today);
-  const [contaId,setContaId]=useState(contas[0]?.id||"");
+  const [contaId,setContaId]=useState(()=>cpInicial(contas,null,order.tipoNegocio||"Artesanato"));
   return (
     <div>
       <div style={{background:C.linho,borderRadius:6,padding:"12px",marginBottom:12}}>
@@ -3848,6 +3848,10 @@ const MesAnoPick = ({mes,setMes}) => {
 };
 const AnoPick = ({ano,setAno}) => (<select value={String(ano)} onChange={e=>setAno(e.target.value)} style={selPick}>{listaAnos(ano).map(y=><option key={y} value={String(y)}>{y}</option>)}</select>);
 
+// ─── Conta padrão por frente: a conta marcada com a frente no cadastro (Financeiro → Contas Bancárias) ───
+const cpFrentesDaConta=(c)=>Array.isArray(c&&c.frentes)?c.frentes:(c&&c.frente?[c.frente]:[]);
+const cpPadrao=(contas,frente)=>{const c=(contas||[]).find(x=>x&&x.tipo!=="Cartão de crédito"&&cpFrentesDaConta(x).includes(frente||"Artesanato"));return c?c.id:"";};
+const cpInicial=(contas,lanc,frente)=>{const ok=(id)=>id&&(contas||[]).some(c=>c.id===id);if(lanc&&ok(lanc.contaId))return lanc.contaId;const p=cpPadrao(contas,frente||(lanc&&lanc.tipoNegocio));return p||(contas[0]?.id||"");};
 const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
   const orig=Number(lancamento.value)||0;
   const [juros,setJuros]=useState(0);
@@ -3856,7 +3860,7 @@ const BaixaModal = ({lancamento,contas,onConfirm,onClose}) => {
   const [tocou,setTocou]=useState(false);
   const [motivo,setMotivo]=useState("");
   const [dataPag,setDataPag]=useState(today);
-  const [contaId,setContaId]=useState(contas[0]?.id||"");
+  const [contaId,setContaId]=useState(()=>cpInicial(contas,lancamento));
   const esperado=Math.max(0,orig+(Number(juros)||0)-(Number(desconto)||0));
   const mudaAjuste=(setter,v)=>{setter(v);if(!tocou){const j=setter===setJuros?Number(v)||0:Number(juros)||0;const d=setter===setDesconto?Number(v)||0:Number(desconto)||0;setValorPago(Math.max(0,orig+j-d));}};
   const pago=Number(valorPago)||0;
@@ -4292,7 +4296,7 @@ const fornGrupos=(finance=[],contas=[])=>{
     return{nome:F.nome,compras,total,pago,falta:Math.max(0,total-pago),prox:prox?prox.venc:""};
   }).sort((a,b)=>(b.falta>0.009)-(a.falta>0.009)||String(a.prox||"9999").localeCompare(String(b.prox||"9999"))||a.nome.localeCompare(b.nome,"pt-BR"));
 };
-const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pagina=false})=>{
+const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pagina=false,setView})=>{
   const [selC,setSelC]=useState(()=>new Set());
   const [imgF,setImgF]=useState(null);
   const [mesAb,setMesAb]=useState("");
@@ -4409,10 +4413,10 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pa
     </div>}
     {imgF&&<PedidoCopiaImagem cliente={imgF.cli} itens={imgF.itens} titulo="Contas a pagar — parcelas" onClose={()=>setImgF(null)}/>}
   </>);
-  return pagina?(<div className="fade" style={{padding:20,maxWidth:1100}}><div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe,marginBottom:4}}>📊 Resumo a pagar</div><div style={{fontSize:12,color:C.oliva,marginBottom:12}}>Parcelas por fornecedor, o que já foi pago e quanto vence em cada mês.</div>{corpo}</div>):(<Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>{corpo}</Modal>);
+  return pagina?(<div className="fade" style={{padding:20,maxWidth:1100}}>{setView&&<button onClick={()=>setView("fin_pagar")} style={{background:"none",border:"none",color:C.oliva,cursor:"pointer",fontSize:12,padding:0,marginBottom:4}}>← Voltar para Contas a Pagar</button>}<div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe,marginBottom:4}}>📊 Resumo a pagar</div><div style={{fontSize:12,color:C.oliva,marginBottom:12}}>Parcelas por fornecedor, o que já foi pago e quanto vence em cada mês.</div>{corpo}</div>):(<Modal title="🏪 Parcelas por fornecedor" onClose={onClose} wide>{corpo}</Modal>);
 };
 
-const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS,projects=[],setProjects}) => {
+const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS,projects=[],setProjects,setView}) => {
   const [verForn,setVerForn]=useState(false);
   const [tab,setTab]=useState(initialTab);
   const [filtTipoNeg,setFiltTipoNeg]=useState("todos");
@@ -4447,7 +4451,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   const [confDraft,setConfDraft]=useState({});
   const [confVinc,setConfVinc]=useState({});
   const [form,setForm]=useState({type:"receita",desc:"",value:0,date:today,dataVencimento:today,category:"Moda",centrocusto:"Artesanato",tipoNegocio:"Artesanato",formaPagamento:"Dinheiro",cartaoContaId:"",parcelado:false,numParcelas:2,pago:false,fixa:false,diaFixo:10,qtdMeses:12,anoFixo:new Date().getFullYear(),contaId:"",clientName:"",orderId:""});
-  const formVazio=()=>({type:"receita",desc:"",value:0,date:today,dataVencimento:today,category:"Moda",centrocusto:"Artesanato",tipoNegocio:"Artesanato",formaPagamento:"Dinheiro",cartaoContaId:"",parcelado:false,numParcelas:2,pago:false,fixa:false,diaFixo:10,qtdMeses:12,anoFixo:new Date().getFullYear(),contaId:"",clientName:"",orderId:""});
+  const formVazio=()=>({type:"receita",desc:"",value:0,date:today,dataVencimento:today,category:"Moda",centrocusto:"Artesanato",tipoNegocio:"Artesanato",formaPagamento:"Dinheiro",cartaoContaId:"",parcelado:false,numParcelas:2,pago:false,fixa:false,diaFixo:10,qtdMeses:12,anoFixo:new Date().getFullYear(),contaId:cpPadrao(contas,"Artesanato"),contaManual:false,clientName:"",orderId:""});
   const [cForm,setCForm]=useState({nome:"",tipo:"Conta corrente",saldo:0,cor:"#B08D57",limite:0,limitePix:0,diaFechamento:1,diaVencimento:10,titular:"Simara",frente:""});
   const [tForm,setTForm]=useState({de:"",para:"",valor:0,data:today,nota:""});
   const MESES=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
@@ -4597,7 +4601,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   };
 
   const efeitoConta=(f)=>f.pago&&f.contaId?(f.type==="receita"?vef(f):-vef(f)):0;
-  const editarLanc=(f)=>{setForm({...form,projetoId:"",projetoItemId:"",...f,tipoNegocio:f.tipoNegocio||"Artesanato"});setEditId(f.id);setFormModal(true);};
+  const editarLanc=(f)=>{setForm({...form,projetoId:"",projetoItemId:"",...f,contaManual:true,tipoNegocio:f.tipoNegocio||"Artesanato"});setEditId(f.id);setFormModal(true);};
   const excluirLanc=(f)=>{
     if(!window.confirm(`Excluir "${f.desc}"?${f.pago&&f.contaId?" O saldo da conta será revertido.":""}`))return;
     setFinance(prev=>prev.filter(x=>x.id!==f.id));
@@ -4675,7 +4679,9 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
   };
   const saveConta=()=>{
     const dados={...cForm,saldo:Number(cForm.saldo)||0,limite:Number(cForm.limite)||0,limitePix:Number(cForm.limitePix)||0,diaFechamento:Number(cForm.diaFechamento)||1,diaVencimento:Number(cForm.diaVencimento)||10};
-    if(cForm.id)setContas(prev=>prev.map(c=>c.id===cForm.id?dados:c));else setContas(prev=>[...prev,{...dados,id:uid()}]);
+    const minhas=cpFrentesDaConta(dados);
+    const limpaOutras=(c)=>{const l=cpFrentesDaConta(c);return minhas.some(t=>l.includes(t))?{...c,frente:"",frentes:l.filter(t=>!minhas.includes(t))}:c;};
+    if(cForm.id)setContas(prev=>prev.map(c=>c.id===cForm.id?dados:limpaOutras(c)));else setContas(prev=>[...prev.map(limpaOutras),{...dados,id:uid()}]);
     setContaModal(false);showSavedGlobal("Conta salva!");
   };
   const doTrans=()=>{const v=Number(tForm.valor);setContas(prev=>prev.map(c=>c.id===tForm.de?{...c,saldo:(c.saldo||0)-v}:c.id===tForm.para?{...c,saldo:(c.saldo||0)+v}:c));const de=contas.find(c=>c.id===tForm.de);const para=contas.find(c=>c.id===tForm.para);setFinance(prev=>[...prev,{id:uid(),type:"despesa",desc:`Transferência → ${para?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.de,isTransferencia:true},{id:uid(),type:"receita",desc:`Transferência ← ${de?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.para,isTransferencia:true}]);setTransModal(false);showSavedGlobal("Transferência feita — é só movimento entre contas, não entra no Lucro/Resultado.");};
@@ -4699,17 +4705,28 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     <div className="fade" style={{padding:mob?12:24}}>
       {/* RESUMO — hoje e mês */}
       <div style={{background:`linear-gradient(135deg,#1A2744,#2D1B69)`,borderRadius:8,padding:"16px 20px",marginBottom:16,border:"1px solid rgba(165,99,162,0.3)"}}>
-        <div style={{fontSize:9,color:"#D8B4CE",letterSpacing:"3px",textTransform:"uppercase",fontWeight:700,marginBottom:12}}>Painel financeiro</div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:12}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+            <div style={{fontSize:9,color:"#D8B4CE",letterSpacing:"3px",textTransform:"uppercase",fontWeight:700}}>Painel financeiro</div>
+            {setView&&(tab==="rec"||tab==="pag")&&<button onClick={()=>setView(tab==="rec"?"fin_resumo":"fin_pagar_resumo")} style={{background:"rgba(255,255,255,0.14)",border:"1px solid rgba(216,180,206,0.45)",color:"#FDFAFF",borderRadius:14,padding:"4px 12px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{tab==="rec"?"🧾 Resumo de pedidos":"📊 Resumo a pagar"}</button>}
+          </div>
+          {(tab==="rec"||tab==="pag")&&(buscaFin||filtTipoNeg!=="todos")&&<div style={{fontSize:11,color:"#FDFAFF",background:"rgba(255,255,255,0.12)",borderRadius:12,padding:"3px 10px"}}>
+            Filtrado por: {[buscaFin?`“${buscaFin}”`:"",filtTipoNeg!=="todos"?(filtTipoNeg==="Obras"?"Obra":filtTipoNeg):""].filter(Boolean).join(" · ")}
+            <button onClick={()=>{setBuscaFin("");setFiltTipoNeg("todos");}} style={{marginLeft:8,background:"none",border:"none",color:"#D8B4CE",cursor:"pointer",fontSize:11,textDecoration:"underline",padding:0}}>limpar</button>
+          </div>}
+        </div>
         {(()=>{
           const ehCartoes=tab==="contas"&&subContas==="cartao";
           let kpis;
           if(tab==="rec"||tab==="pag"){
             const rc=tab==="rec";
-            const baseP=financeReal.filter(f=>f.type===(rc?"receita":"despesa")&&filtraTipoNeg(f));
+            // o painel segue os mesmos filtros da lista: frente + busca (cliente/fornecedor/descrição)
+            const baseP=financeReal.filter(f=>f.type===(rc?"receita":"despesa")&&!f.isTransferencia&&filtraTipoNeg(f)&&filtraBusca(f));
+            const totalGeral=somaV(baseP.filter(f=>!f.pago));
             const abertoP=baseP.filter(f=>!f.pago&&noPeriodo(f.dataVencimento||f.date));
             const vencP=abertoP.filter(f=>isVencido(f));
             const pagoP=baseP.filter(f=>f.pago&&noPeriodo(f.dataPagamento||f.date));
-            kpis=[{l:`${rc?"A receber":"A pagar"} ${plTxt}`,v:fmtBRL(somaV(abertoP)),c:"#FDFAFF"},{l:`${rc?"Recebido":"Pago"} ${plTxt}`,v:fmtBRL(somaV(pagoP)),c:"#FDFAFF"},{l:`Vencidos ${plTxt}`,v:vencP.length?`${vencP.length} · ${fmtBRL(somaV(vencP))}`:"0",c:vencP.length>0?"#FF8A80":"#D8B4CE"},{l:rc?"A receber (total geral)":"A pagar (total geral)",v:fmtBRL(rc?aRec:aPag),c:"#D8B4CE"}];
+            kpis=[{l:`${rc?"A receber":"A pagar"} ${plTxt}`,v:fmtBRL(somaV(abertoP)),c:"#FDFAFF"},{l:`${rc?"Recebido":"Pago"} ${plTxt}`,v:fmtBRL(somaV(pagoP)),c:"#FDFAFF"},{l:`Vencidos ${plTxt}`,v:vencP.length?`${vencP.length} · ${fmtBRL(somaV(vencP))}`:"0",c:vencP.length>0?"#FF8A80":"#D8B4CE"},{l:rc?"A receber (total geral)":"A pagar (total geral)",v:fmtBRL(totalGeral),c:"#D8B4CE"}];
           }
           else if(tab==="cx")kpis=[{l:`Entrou ${plTxt}`,v:fmtBRL(entrouPer),c:"#FDFAFF"},{l:`Saiu ${plTxt}`,v:fmtBRL(saiuPer),c:"#FDFAFF"},{l:"Resultado",v:fmtBRL(entrouPer-saiuPer),c:entrouPer-saiuPer>=0?"#A5E6A5":"#FF8A80"},{l:"Saldo das contas",v:fmtBRL(contas.filter(c=>c.tipo!=="Cartão de crédito").reduce((a,c)=>a+Number(c.saldo||0),0)),c:"#D8B4CE"}];
           else if(ehCartoes){
@@ -4766,7 +4783,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                 <div key={c.id} onClick={()=>abrirEdit(c)} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 14px",borderTop:`1px solid ${C.linho}`,borderLeft:`4px solid ${c.cor||C.dourado}`,cursor:"pointer"}}>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:13,fontWeight:600}}>{c.nome}</div>
-                    <div style={{fontSize:10,color:C.oliva}}>{c.tipo}{c.frente?` · ${c.frente==="Obras"?"Obra":c.frente}`:""}</div>
+                    <div style={{fontSize:10,color:C.oliva}}>{c.tipo}{cpFrentesDaConta(c).length?` · ⭐ padrão: ${cpFrentesDaConta(c).map(t=>t==="Obras"?"Obra":t).join(", ")}`:""}</div>
                   </div>
                   <div style={{fontSize:14,fontFamily:"'Playfair Display',serif",fontWeight:700,color:Number(c.saldo||0)>=0?C.cafe:C.vermelho}}>{maskBRL(c.saldo||0)}</div>
                 </div>
@@ -5087,7 +5104,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
             </div>
           </div>
           <div><label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase",display:"block",marginBottom:6}}>De qual frente é esse lançamento?</label>
-            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{TIPOS_NEGOCIO.map(t=><button key={t} onClick={()=>setForm(f=>({...f,tipoNegocio:t,centrocusto:t}))} style={{padding:"6px 12px",borderRadius:20,border:`1.5px solid ${form.tipoNegocio===t?C.cafe:C.areia}`,background:form.tipoNegocio===t?C.cafe:"transparent",color:form.tipoNegocio===t?"#fff":C.cafe,fontSize:12,fontWeight:600,cursor:"pointer"}}>{t}</button>)}
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{TIPOS_NEGOCIO.map(t=><button key={t} onClick={()=>setForm(f=>({...f,tipoNegocio:t,centrocusto:t,contaId:f.contaManual?f.contaId:(cpPadrao(contas,t)||f.contaId)}))} style={{padding:"6px 12px",borderRadius:20,border:`1.5px solid ${form.tipoNegocio===t?C.cafe:C.areia}`,background:form.tipoNegocio===t?C.cafe:"transparent",color:form.tipoNegocio===t?"#fff":C.cafe,fontSize:12,fontWeight:600,cursor:"pointer"}}>{t}</button>)}
             </div>
           </div>
           <Inp label="Descrição" value={form.desc} onChange={v=>setForm(f=>({...f,desc:v}))}/>
@@ -5098,7 +5115,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               if(!sugs.length)return null;
               return<div style={{position:"absolute",top:"100%",left:0,right:0,background:"#fff",border:`1px solid ${C.areia}`,borderRadius:4,zIndex:50,boxShadow:"0 4px 12px rgba(0,0,0,0.1)"}}>
                 {sugs.map(s=><div key={s.id} onClick={()=>setForm(f=>({...f,clientName:s.name}))} style={{padding:"8px 12px",cursor:"pointer",fontSize:12,display:"flex",gap:6,alignItems:"center",borderBottom:`1px solid ${C.linho}`}}>
-                  <span style={{fontSize:10,background:C.linho,padding:"1px 6px",borderRadius:8,color:C.oliva}}>{(s.tipo||"cliente")==="fornecedor"?"🏪":"👤"}</span>
+                  <span style={{fontSize:10,background:C.linho,padding:"1px 6px",borderRadius:8,color:C.oliva}}>{pcTipoIcone(s)}</span>
                   {s.name}
                 </div>)}
               </div>;
@@ -5119,7 +5136,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
             <Sel label="Categoria" value={form.category} onChange={v=>v==="__nova__"?abrirNovaCat(form.type):setForm(f=>({...f,category:v}))}
               options={[...catsAtivas(form.type).map(c=>c.nome),{v:"__nova__",l:"+ nova categoria..."}]}/>
           </div>
-          <Sel label="Conta" value={form.contaId} onChange={v=>setForm(f=>({...f,contaId:v}))} options={[{v:"",l:"Nenhuma"},...contas.filter(c=>c.tipo!=="Cartão de crédito").map(c=>({v:c.id,l:c.nome}))]}/>
+          <Sel label="Conta" value={form.contaId} onChange={v=>setForm(f=>({...f,contaId:v,contaManual:true}))} options={[{v:"",l:"Nenhuma"},...contas.filter(c=>c.tipo!=="Cartão de crédito").map(c=>({v:c.id,l:c.nome}))]}/>
           {form.type==="despesa"&&projects.length>0&&(()=>{
             const pj=projects.find(p=>p.id===form.projetoId);
             const itens=(pj&&pj.itens)||[];
@@ -5197,8 +5214,9 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:6}}>{["Simara","Marcelo","Dinheiro em mãos"].map(t=><button key={t} onClick={()=>setCForm(f=>({...f,titular:t}))} style={{padding:"5px 12px",borderRadius:20,border:`1.5px solid ${cForm.titular===t?C.cafe:C.areia}`,background:cForm.titular===t?C.cafe:"transparent",color:cForm.titular===t?"#fff":C.cafe,fontSize:12,fontWeight:600,cursor:"pointer"}}>{t}</button>)}</div>
             <Inp value={cForm.titular||""} onChange={v=>setCForm(f=>({...f,titular:v}))} placeholder="ou escreva outro nome"/>
           </div>
-          <div><label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase",display:"block",marginBottom:6}}>Frente de recebimento (opcional)</label>
-            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{["",...TIPOS_NEGOCIO].map(t=><button key={t||"nenhuma"} onClick={()=>setCForm(f=>({...f,frente:t}))} style={{padding:"5px 12px",borderRadius:20,border:`1.5px solid ${(cForm.frente||"")===t?C.cafe:C.areia}`,background:(cForm.frente||"")===t?C.cafe:"transparent",color:(cForm.frente||"")===t?"#fff":C.cafe,fontSize:12,fontWeight:600,cursor:"pointer"}}>{t===""?"Nenhuma":t==="Obras"?"Obra":t}</button>)}</div>
+          <div><label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase",display:"block",marginBottom:6}}>Conta padrão das frentes (opcional)</label>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{TIPOS_NEGOCIO.map(t=>{const sel=cpFrentesDaConta(cForm).includes(t);const outra=contas.find(c=>c.id!==cForm.id&&c.tipo!=="Cartão de crédito"&&cpFrentesDaConta(c).includes(t));return <button key={t} title={outra&&!sel?`Hoje a padrão é ${outra.nome}`:""} onClick={()=>setCForm(f=>{const l=cpFrentesDaConta(f);return{...f,frente:"",frentes:l.includes(t)?l.filter(x=>x!==t):[...l,t]};})} style={{padding:"5px 12px",borderRadius:20,border:`1.5px solid ${sel?C.cafe:C.areia}`,background:sel?C.cafe:"transparent",color:sel?"#fff":C.cafe,fontSize:12,fontWeight:600,cursor:"pointer"}}>{sel?"✓ ":""}{t==="Obras"?"Obra":t}{outra&&!sel?<span style={{fontSize:9,fontWeight:400}}> (hoje: {outra.nome})</span>:null}</button>;})}</div>
+            <div style={{fontSize:10,color:C.oliva,marginTop:4}}>Lançamentos e baixas dessas frentes já vêm com esta conta selecionada (dá para trocar na hora). Cada frente tem uma conta padrão só: se marcar aqui, sai da outra.</div>
           </div>
           {cForm.tipo==="Cartão de crédito"?<>
             <Inp label="Limite de compras (R$)" type="number" value={cForm.limite} onChange={v=>setCForm(f=>({...f,limite:v}))}/>
@@ -6235,7 +6253,7 @@ const PedidoCopiaImagem=({cliente,itens,onClose,titulo})=>{
     <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"flex-end",flexWrap:"wrap"}}><Btn v="ghost" onClick={onClose}>Fechar</Btn><Btn v="ghost" onClick={baixar}>⬇️ Baixar</Btn><Btn onClick={compartilhar}>📲 Enviar / compartilhar</Btn></div>
   </Modal>);
 };
-const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
+const ResumoPedidos = ({clients=[],orders=[],finance=[],setView}) => {
   const [fCli,setFCli]=useState("");
   const [fTipo,setFTipo]=useState("Todos");
   const [fSit,setFSit]=useState("Em aberto");
@@ -6289,6 +6307,7 @@ const ResumoPedidos = ({clients=[],orders=[],finance=[]}) => {
   };
   return(
   <div className="fade" style={{padding:20,maxWidth:1100}}>
+    {setView&&<button onClick={()=>setView("fin_receber")} style={{background:"none",border:"none",color:C.oliva,cursor:"pointer",fontSize:12,padding:0,marginBottom:4}}>← Voltar para Contas a Receber</button>}
     <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:24,fontStyle:"italic",color:C.cafe}}>🧾 Resumo de pedidos</div>
     <div style={{fontSize:12,color:C.oliva,margin:"4px 0 14px"}}>Vendas, quanto já foi pago e o saldo em aberto, do que vence primeiro para o que vence depois.</div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:10,marginBottom:12}}>
@@ -6417,7 +6436,7 @@ const Clients = ({clients,setClients,orders,config,finance=[]}) => {
   const filtered=clients
     .filter(c=>{
       const matchSearch=c.name.toLowerCase().includes(search.toLowerCase());
-      const matchTipo=filtroTipo==="todos"||(c.tipo||"cliente")===filtroTipo;
+      const matchTipo=filtroTipo==="todos"||(filtroTipo==="fornecedor"?pcEhForn(c):pcEhCli(c));
       return matchSearch&&matchTipo;
     })
     .sort((a,b)=>a.name.localeCompare(b.name,"pt"));
@@ -6440,13 +6459,13 @@ const Clients = ({clients,setClients,orders,config,finance=[]}) => {
       )}
       {clients.length===0&&<div style={{textAlign:"center",padding:"40px",color:C.oliva,fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:14}}>Cadastre clientes e fornecedores aqui ✦</div>}
       <Card style={{padding:0,overflow:"hidden"}}>
-        {filtered.map((c,i)=>{const isForn=(c.tipo||"cliente")==="fornecedor";return(
+        {filtered.map((c,i)=>{const isForn=pcEhForn(c)&&!pcEhCli(c);return(
           <div key={c.id} style={{display:"flex",gap:12,alignItems:"center",padding:"10px 16px",borderBottom:i<filtered.length-1?`1px solid ${C.linho}`:"none",background:"#fff"}}>
             <div style={{width:36,height:36,borderRadius:"50%",background:isForn?`linear-gradient(135deg,#23355A,#0E0F40)`:`linear-gradient(135deg,${C.areia},${C.cafe})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"#fff",flexShrink:0}}>{c.name.slice(0,2).toUpperCase()}</div>
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:13,fontWeight:600,color:C.oliva}}>{c.name}</div>
               <div style={{fontSize:11,color:C.cafe,display:"flex",gap:8,flexWrap:"wrap"}}>
-                <span style={{background:isForn?"#E8EDF5":"#F3EAF5",padding:"1px 7px",borderRadius:8,fontSize:9,fontWeight:700}}>{isForn?"🏪 Fornecedor":"👤 Cliente"}</span>
+                <span style={{background:isForn?"#E8EDF5":"#F3EAF5",padding:"1px 7px",borderRadius:8,fontSize:9,fontWeight:700}}>{pcTipoTxt(c)}</span>
                 {c.segmento&&<span style={{background:(CLIENTE_SEGMENTOS_COR[c.segmento]||{}).bg||C.linho,color:(CLIENTE_SEGMENTOS_COR[c.segmento]||{}).color||C.cafe,padding:"1px 7px",borderRadius:8,fontSize:9,fontWeight:700}}>{c.segmento}</span>}
                 {c.vip&&<span style={{background:"#F3EAF5",color:C.cafe,padding:"1px 7px",borderRadius:8,fontSize:9,fontWeight:700}}>✦ VIP</span>}
                 {c.nascimento&&!isForn&&<span>🎂 {c.nascimento}</span>}
@@ -6468,10 +6487,18 @@ const Clients = ({clients,setClients,orders,config,finance=[]}) => {
           <div>
             <label style={{fontSize:11,fontWeight:600,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.8px",display:"block",marginBottom:6}}>Tipo de cadastro</label>
             <div style={{display:"flex",gap:8}}>
-              {[{v:"cliente",l:"👤 Cliente"},{v:"fornecedor",l:"🏪 Fornecedor"}].map(t=>(
-                <button key={t.v} onClick={()=>setForm(f=>({...f,tipo:t.v}))} style={{flex:1,padding:"8px",borderRadius:4,border:`2px solid ${(form.tipo||"cliente")===t.v?C.cafe:C.areia}`,background:(form.tipo||"cliente")===t.v?C.cafe:"transparent",color:(form.tipo||"cliente")===t.v?"#fff":C.cafe,fontSize:13,fontWeight:700,cursor:"pointer"}}>{t.l}</button>
-              ))}
+              {[{v:"cliente",l:"👤 Cliente"},{v:"fornecedor",l:"🏪 Fornecedor"}].map(t=>{
+                const on=t.v==="cliente"?pcEhCli(form):pcEhForn(form);
+                const alternar=()=>setForm(f=>{
+                  let cli=pcEhCli(f),forn=pcEhForn(f);
+                  if(t.v==="cliente")cli=!cli;else forn=!forn;
+                  if(!cli&&!forn)return f; // precisa ficar pelo menos um
+                  return{...f,tipo:cli&&forn?"ambos":forn?"fornecedor":"cliente"};
+                });
+                return <button key={t.v} onClick={alternar} style={{flex:1,padding:"8px",borderRadius:4,border:`2px solid ${on?C.cafe:C.areia}`,background:on?C.cafe:"transparent",color:on?"#fff":C.cafe,fontSize:13,fontWeight:700,cursor:"pointer"}}>{on?"✓ ":""}{t.l}</button>;
+              })}
             </div>
+            <div style={{fontSize:10,color:C.oliva,marginTop:4}}>Pode marcar os dois, se a pessoa for cliente e fornecedora.</div>
           </div>
           <Inp label="Nome completo" value={form.name||""} onChange={v=>setForm(f=>({...f,name:v}))}/>
           <Inp label="CPF / CNPJ" value={form.cpfCnpj||""} onChange={v=>setForm(f=>({...f,cpfCnpj:v}))} placeholder="000.000.000-00 ou 00.000.000/0001-00"/>
@@ -6480,10 +6507,10 @@ const Clients = ({clients,setClients,orders,config,finance=[]}) => {
           <Inp label="E-mail" type="email" value={form.email||""} onChange={v=>setForm(f=>({...f,email:v}))}/>
           <Inp label="Cidade" value={form.city||""} onChange={v=>setForm(f=>({...f,city:v}))}/>
           <Sel label="Frente de negócio (Artesanato, Consultoria ou Obras)" value={form.segmento||""} onChange={v=>setForm(f=>({...f,segmento:v}))} options={["",...CLIENTE_SEGMENTOS]}/>
-          {(form.tipo||"cliente")==="cliente"&&<Inp label="Data de nascimento (DD/MM/AAAA)" value={form.nascimento||""} onChange={v=>setForm(f=>({...f,nascimento:v}))} placeholder="Ex: 15/03/1990"/>}
+          {pcEhCli(form)&&<Inp label="Data de nascimento (DD/MM/AAAA)" value={form.nascimento||""} onChange={v=>setForm(f=>({...f,nascimento:v}))} placeholder="Ex: 15/03/1990"/>}
           <Sel label="Como chegou" value={form.origem||"WhatsApp"} onChange={v=>setForm(f=>({...f,origem:v}))} options={ORIGENS}/>
-          {(form.tipo||"cliente")==="cliente"&&<label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}><input type="checkbox" checked={form.vip||false} onChange={e=>setForm(f=>({...f,vip:e.target.checked}))} style={{width:16,height:16,accentColor:C.dourado}}/>✦ Cliente VIP</label>}
-          {(form.tipo||"cliente")==="cliente"&&<>
+          {pcEhCli(form)&&<label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}><input type="checkbox" checked={form.vip||false} onChange={e=>setForm(f=>({...f,vip:e.target.checked}))} style={{width:16,height:16,accentColor:C.dourado}}/>✦ Cliente VIP</label>}
+          {pcEhCli(form)&&<>
             <Divider label="📦 Endereço de entrega"/>
             <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:4}}>Usado automaticamente como destinatário nas declarações e etiquetas de envio desse cliente.</div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
@@ -6615,6 +6642,11 @@ const gerarDatasRecorrencia=(dataInicio,repetir,diasSemana,repetirAte)=>{
   }
   return datas.length?datas:[dataInicio];
 };
+// ─── Participante: cliente, fornecedor ou os dois ("ambos") ───
+const pcEhForn=(c)=>!!c&&(c.tipo==="fornecedor"||c.tipo==="ambos");
+const pcEhCli=(c)=>!c||!c.tipo||c.tipo==="cliente"||c.tipo==="ambos";
+const pcTipoIcone=(c)=>c&&c.tipo==="ambos"?"👤🏪":pcEhForn(c)?"🏪":"👤";
+const pcTipoTxt=(c)=>c&&c.tipo==="ambos"?"👤🏪 Cliente e fornecedor":pcEhForn(c)?"🏪 Fornecedor":"👤 Cliente";
 // ═══ JORNADA DE TRABALHO (horário útil da semana; a Agenda confere se o dia comporta mais um compromisso) ═══
 const JN_DIAS=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
 const JORNADA_PADRAO={
@@ -13389,7 +13421,7 @@ const Projects = ({projects,setProjects,finance=[],config={},clients=[],setView}
   const save=()=>{if(modal==="new")setProjects(prev=>[...prev,{...form,id:uid(),itens:[]}]);else setProjects(prev=>prev.map(x=>x.id===form.id?{...x,...form}:x));setModal(null);};
   const sel=projects.find(p=>p.id===selId)||null;
   const formasPag=[...new Set([...(config.pagamentos||[]),"PIX","Dinheiro","Cartão de crédito","Cartão de débito","Boleto","Transferência"])];
-  const fornecedores=[...new Set((clients||[]).filter(c=>c&&(c.tipo||"cliente")==="fornecedor").map(c=>c.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const fornecedores=[...new Set((clients||[]).filter(c=>c&&pcEhForn(c)).map(c=>c.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const updProj=(id,fn)=>setProjects(prev=>prev.map(x=>x.id===id?fn(x):x));
   const novoItem=()=>setItemForm({item:"",modelo:"",fornecedor:"",qtd:1,valorUnit:0,formaPagamento:"PIX",status:"A comprar",modeloTroca:"",link:"",obs:"",destino:"Dividido",pctConsultoria:50});
   const salvarItem=()=>{
@@ -17114,12 +17146,12 @@ function App() {
           {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
           {view==="production"  &&<Production orders={orders} products={products}/>}
           {view==="stock"       &&<Stock stockSup={stockSup} setStockSup={setStockSup} products={products} setProducts={setProducts} modelos={modelos}/>}
-          {view==="fin_pagar_resumo"&&<ParcelasFornecedor pagina finance={finance} contas={contas} clients={clients} setFinance={setFinance}/>}
-          {view==="fin_resumo"  &&<ResumoPedidos clients={clients} orders={orders} finance={finance}/>}
-          {view==="fin_receber" &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
-          {view==="fin_pagar"   &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
-          {view==="fin_cartoes" &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="contas" initialSubContas="cartao" esconderAbas/>}
-          {view==="fin_fluxo"   &&<Finance projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="cx" esconderAbas/>}
+          {view==="fin_pagar_resumo"&&<ParcelasFornecedor pagina setView={setView} finance={finance} contas={contas} clients={clients} setFinance={setFinance}/>}
+          {view==="fin_resumo"  &&<ResumoPedidos clients={clients} orders={orders} finance={finance} setView={setView}/>}
+          {view==="fin_receber" &&<Finance setView={setView} projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="rec" esconderAbas/>}
+          {view==="fin_pagar"   &&<Finance setView={setView} projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="pag" esconderAbas/>}
+          {view==="fin_cartoes" &&<Finance setView={setView} projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="contas" initialSubContas="cartao" esconderAbas/>}
+          {view==="fin_fluxo"   &&<Finance setView={setView} projects={projects} setProjects={setProjects} centros={centrosDe(config)} finance={finance} setFinance={setFinance} orders={orders} contas={contas} setContas={setContas} clients={clients} categorias={personalCategorias} setCategorias={setPersonalCategorias} faturas={personalFaturas} setFaturas={setPersonalFaturas} initialTab="cx" esconderAbas/>}
           {view==="metas"       &&<MetasAno finance={finance} orders={orders} metas={metas} metasAnuais={metasAnuais} setMetasAnuais={setMetasAnuais}/>}
           {view==="cad_part" &&<Config modo="cadastros" initialTab="part" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_cat" &&<Config modo="cadastros" initialTab="categorias" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
