@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v162 · 2026-12-04 cartao-igual-banco";
+const APP_BUILD = "v163 · 2026-12-04 limite-pix-teto";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -4532,7 +4532,10 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     const conta=itens.filter(f=>!futAssin(f));
     const soma=(a)=>a.reduce((x,f)=>x+vef(f),0);
     const temPixLim=Number(cartao.limitePix||0)>0;
-    const pixUsado=temPixLim?soma(conta.filter(fcEhPix)):0;
+    // o Pix usa o limite Pix só até o tamanho dele; o que passar (ex.: juros do parcelamento) fica no limite principal, como no banco
+    const pixParcelas=temPixLim?soma(conta.filter(fcEhPix)):0;
+    const pixUsado=Math.min(pixParcelas,Number(cartao.limitePix||0));
+    const pixExcedente=pixParcelas-pixUsado;
     const usado=soma(conta)-pixUsado;
     const comps=conta.map(f=>f.competencia).filter(Boolean).sort();
     return{comp,
@@ -4540,7 +4543,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
       atual:soma(conta.filter(f=>f.competencia===comp)),
       proximas:soma(conta.filter(f=>String(f.competencia||"")>comp)),
       usado,disponivel:Number(cartao.limite||0)-usado,
-      temPixLim,pixUsado,pixDisp:Number(cartao.limitePix||0)-pixUsado,
+      temPixLim,pixUsado,pixParcelas,pixExcedente,pixDisp:Number(cartao.limitePix||0)-pixUsado,
       assinFut:soma(itens.filter(futAssin)),ate:comps.length?comps[comps.length-1]:null};
   };
   const fcLimiteUsado=(cartaoContaId)=>{const c=(contas||[]).find(x=>x.id===cartaoContaId);return c?fcResumoCartao(c).usado:0;};
@@ -4964,9 +4967,10 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                 {r.fechadas>0&&bloco("Fatura fechada a pagar",r.fechadas,C.vermelho)}
                 {bloco("Fatura atual",r.atual,C.cafe,pfCompetenciaLabel(r.comp))}
                 {bloco("Próximas faturas",r.proximas,C.cafe,"parcelas futuras")}
-                {r.temPixLim&&bloco("Limite Pix disponível",r.pixDisp,r.pixDisp<0?C.vermelho:C.cafe,`usado ${fmtBRL(r.pixUsado)}`)}
+                {r.temPixLim&&bloco("Limite Pix disponível",r.pixDisp,r.pixDisp<=0?C.vermelho:C.cafe,`usado ${fmtBRL(r.pixUsado)} de ${fmtBRL(cartao.limitePix)}`)}
               </div>
               <div style={{fontSize:10,color:C.oliva,marginBottom:10,lineHeight:1.5}}>
+                {r.pixExcedente>0.005&&<>Parcelas de Pix na fatura: {fmtBRL(r.pixParcelas)} — {fmtBRL(r.pixUsado)} no limite Pix e {fmtBRL(r.pixExcedente)} (juros/excedente) no limite principal. </>}
                 {r.assinFut>0&&<>🔁 Assinaturas previstas nos próximos meses: <b>{maskBRL(r.assinFut)}</b> (não usam limite até serem cobradas). </>}
                 {!r.temPixLim&&cartoes.length>0&&<>Pix no crédito está usando o limite principal — se o banco der um limite Pix separado, informe em “Limite Pix/Saque” no cadastro do cartão.</>}
               </div>
