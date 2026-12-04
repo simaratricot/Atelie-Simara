@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v163 · 2026-12-04 limite-pix-teto";
+const APP_BUILD = "v164 · 2026-12-04 cartao-projecoes";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -4795,6 +4795,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               ...(sr("fechadas")>0?[{l:"Fatura fechada a pagar",v:fmtBRL(sr("fechadas")),c:"#FF8A80"}]:[]),
               {l:"Fatura atual",v:fmtBRL(sr("atual")),c:"#FDFAFF"},
               {l:"Próximas faturas",v:fmtBRL(sr("proximas")),c:"#FDFAFF"},
+              {l:"Projeções (próx. meses)",v:fmtBRL(sr("assinFut")),c:"#D8B4CE"},
               ...(limPixTot>0?[{l:"Limite Pix disponível",v:fmtBRL(sr("pixDisp")),c:"#D8B4CE"}]:[]),
               {l:"Comprometido até",v:ate?pfCompetenciaLabel(ate):"—",c:"#D8B4CE"}];
           }
@@ -4966,12 +4967,13 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                 {bloco("Limite disponível",r.disponivel,r.disponivel<0?C.vermelho:"#2E6B2E")}
                 {r.fechadas>0&&bloco("Fatura fechada a pagar",r.fechadas,C.vermelho)}
                 {bloco("Fatura atual",r.atual,C.cafe,pfCompetenciaLabel(r.comp))}
-                {bloco("Próximas faturas",r.proximas,C.cafe,"parcelas futuras")}
+                {bloco("Próximas faturas",r.proximas,C.cafe,"parcelas já lançadas")}
+                {bloco("Projeções",r.assinFut,"#2E6B5E","previstas — entram no mês da cobrança")}
                 {r.temPixLim&&bloco("Limite Pix disponível",r.pixDisp,r.pixDisp<=0?C.vermelho:C.cafe,`usado ${fmtBRL(r.pixUsado)} de ${fmtBRL(cartao.limitePix)}`)}
               </div>
               <div style={{fontSize:10,color:C.oliva,marginBottom:10,lineHeight:1.5}}>
                 {r.pixExcedente>0.005&&<>Parcelas de Pix na fatura: {fmtBRL(r.pixParcelas)} — {fmtBRL(r.pixUsado)} no limite Pix e {fmtBRL(r.pixExcedente)} (juros/excedente) no limite principal. </>}
-                {r.assinFut>0&&<>🔁 Assinaturas previstas nos próximos meses: <b>{maskBRL(r.assinFut)}</b> (não usam limite até serem cobradas). </>}
+                {r.assinFut>0&&<>📅 As projeções não usam o limite agora; quando chega o mês da cobrança, passam sozinhas para a fatura atual. </>}
                 {!r.temPixLim&&cartoes.length>0&&<>Pix no crédito está usando o limite principal — se o banco der um limite Pix separado, informe em “Limite Pix/Saque” no cadastro do cartão.</>}
               </div>
             </>;})()}
@@ -4992,7 +4994,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
                   {itens.map(f=><div key={f.id} style={{fontSize:11,color:C.oliva,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"2px 0",gap:6}}><span style={{width:62,color:C.cafe,fontVariantNumeric:"tabular-nums"}} title={f.compraId?"Data da compra (1ª parcela)":"Data da compra"}>{dataCurta(dataCompraDe(f))}</span><span style={{flex:1,minWidth:0}}>{f.desc}</span>
                   <span style={{display:"flex",gap:3}}>
                     <button title={fcEhPix(f)?"Usa o limite Pix — clique para tirar":"Marcar como Pix/boleto no crédito"} onClick={()=>fcMarcarGrupo(f,"usaLimitePix",!fcEhPix(f))} style={{fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:8,cursor:"pointer",border:`1px solid ${fcEhPix(f)?"#5B3A8C":C.areia}`,background:fcEhPix(f)?"#EDE3F5":"transparent",color:fcEhPix(f)?"#5B3A8C":"#B9A99A"}}>Pix</button>
-                    <button title={fcEhAssin(f)?"Assinatura — clique para tirar":"Marcar como assinatura mensal"} onClick={()=>fcMarcarGrupo(f,"assinatura",!fcEhAssin(f))} style={{fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:8,cursor:"pointer",border:`1px solid ${fcEhAssin(f)?"#2E6B5E":C.areia}`,background:fcEhAssin(f)?"#E3F0EC":"transparent",color:fcEhAssin(f)?"#2E6B5E":"#B9A99A"}}>🔁</button>
+                    <button title={fcEhAssin(f)?"Projeção — clique para tirar":"Marcar como projeção (cobrança mensal prevista)"} onClick={()=>fcMarcarGrupo(f,"assinatura",!fcEhAssin(f))} style={{fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:8,cursor:"pointer",border:`1px solid ${fcEhAssin(f)?"#2E6B5E":C.areia}`,background:fcEhAssin(f)?"#E3F0EC":"transparent",color:fcEhAssin(f)?"#2E6B5E":"#B9A99A"}}>📅 Projeção</button>
                   </span>
                   <span>{fmtBRL(f.value)}</span><span style={{display:"flex",gap:2}}><button title="Editar" onClick={()=>editarLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>✎</button><button title="Excluir" onClick={()=>excluirLanc(f)} style={{border:"none",background:"transparent",cursor:"pointer",fontSize:13,padding:2}}>🗑</button></span></div>)}
                 </div>
@@ -5259,7 +5261,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               {form.parcelado&&<Inp label="Número de parcelas" type="number" value={form.numParcelas||2} onChange={v=>setForm(f=>({...f,numParcelas:Number(v)||2}))}/>}
               <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
                 <input type="checkbox" checked={form.assinatura||false} onChange={e=>setForm(f=>({...f,assinatura:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>
-                <span><b>🔁 Assinatura mensal</b> <span style={{fontSize:11,color:C.oliva}}>(Canva, Google One… só usa limite no mês da cobrança)</span></span>
+                <span><b>📅 Projeção</b> <span style={{fontSize:11,color:C.oliva}}>(cobrança mensal prevista, ex.: Canva, Google One — só entra no limite no mês da cobrança)</span></span>
               </label>
               <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
                 <input type="checkbox" checked={form.usaLimitePix===undefined?/\bpix\b/i.test(String(form.desc||"")):!!form.usaLimitePix} onChange={e=>setForm(f=>({...f,usaLimitePix:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>
