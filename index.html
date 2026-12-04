@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v169 · 2026-12-04 banners-laterais";
+const APP_BUILD = "v170 · 2026-12-04 botao-atualizar-nuvem";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -17481,6 +17481,7 @@ function App() {
         {semNuvem&&<div style={{background:"#FFF4D6",borderBottom:"2px solid #C9A063",padding:"8px 18px",flexShrink:0}}><span style={{fontSize:12,color:"#7A5A12",fontWeight:600,lineHeight:1.4}}>{MODO_SEM_NUVEM?"🛟 MODO SEGURO: você está vendo só o que está guardado NESTE aparelho. Nada é lido nem gravado na nuvem. Vá em Configurações → Backup e armazenamento → “Baixar backup agora” para salvar uma cópia. Depois feche esta aba.":"⏳ Ainda não consegui ler seus dados da nuvem (internet?). Por segurança, nada está sendo gravado na nuvem — o que você fizer fica só neste aparelho até a conexão voltar. Estou tentando de novo sozinho."}</span></div>}
         {saveErrorMsg&&<div style={{background:"#FDE8E8",borderBottom:"2px solid #C0392B",padding:"10px 18px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexShrink:0}}>
           <span style={{fontSize:12,color:"#8B2E20",fontWeight:600,lineHeight:1.4}}>{saveErrorMsg}</span>
+          {/travou|Não consegui salvar/.test(saveErrorMsg)&&<button onClick={()=>window.location.reload()} style={{background:"#C0392B",color:"#fff",border:"none",borderRadius:16,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer",flexShrink:0,whiteSpace:"nowrap"}}>🔄 Atualizar agora</button>}
           <button onClick={()=>setSaveErrorMsg("")} style={{background:"none",border:"none",color:"#8B2E20",fontSize:16,cursor:"pointer",flexShrink:0,fontWeight:700}}>✕</button>
         </div>}
         {/* CONTEÚDO */}
