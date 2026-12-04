@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v166 · 2026-12-04 loja-identidade-visual";
+const APP_BUILD = "v169 · 2026-12-04 banners-laterais";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -15254,6 +15254,17 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const selIds=(qsLoja.get("sel")||"").split(",").map(x=>x.trim()).filter(Boolean);
   const paraNome=(qsLoja.get("para")||"").trim();
   const [verTudo,setVerTudo]=useState(false);
+  // Carrossel do topo: boas-vindas (logo) + banners ativos do cadastro
+  const bannersAtivos=(banners||[]).filter(b=>b&&b.ativo!==false&&(b.foto||b.title));
+  const slidesTopo=[{id:"__marca",marca:true},...bannersAtivos];
+  const [slideIdx,setSlideIdx]=useState(0);
+  const bannersFoto=bannersAtivos.filter(b=>b.foto);
+  const [ladoIdx,setLadoIdx]=useState(0);
+  useEffect(()=>{if(bannersFoto.length<2)return;const t=setInterval(()=>setLadoIdx(i=>(i+1)%bannersFoto.length),4500);return()=>clearInterval(t);},[bannersFoto.length]);
+  const [pausado,setPausado]=useState(false);
+  const toqueX=useRef(null);
+  useEffect(()=>{if(slidesTopo.length<2||pausado)return;const t=setInterval(()=>setSlideIdx(i=>(i+1)%slidesTopo.length),5000);return()=>clearInterval(t);},[slidesTopo.length,pausado]);
+  useEffect(()=>{if(slideIdx>=slidesTopo.length)setSlideIdx(0);},[slidesTopo.length]);
   const curado=ehLoja&&selIds.length>0&&!verTudo;
   // Montar catálogo para cliente (só no app, não aparece para a cliente)
   const [montar,setMontar]=useState(false);
@@ -15286,7 +15297,99 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const prodSelecionados=selIds.map(id=>products.find(x=>String(x.id)===id)).filter(Boolean);
   const alternarSel=(p)=>setSelec(l=>l.includes(p.id)?l.filter(x=>x!==p.id):[...l,p.id]);
   const linkSel=()=>`${window.location.origin}/?loja=1&sel=${selec.map(encodeURIComponent).join(",")}${paraCli.trim()?`&para=${encodeURIComponent(paraCli.trim())}`:""}`;
-  const msgSel=()=>`Oi${paraCli.trim()?`, ${paraCli.trim().split(" ")[0]}`:""}! 🤎\nSeparei algumas peças do meu ateliê com carinho pra você ver:\n${linkSel()}\n\nQualquer dúvida é só me chamar por aqui ✨`;
+  const pecasSel=()=>selec.map(id=>products.find(x=>x.id===id)).filter(Boolean);
+  const msgSel=()=>{
+    const ps=pecasSel();
+    const primeiro=paraCli.trim().split(" ")[0];
+    const linhas=ps.slice(0,8).map(p=>`• ${p.name} — ${preco(p)}${p.type==="pronta"&&disponivel(p)?" · pronta entrega":p.type==="encomenda"?" · sob encomenda":""}`);
+    const mais=ps.length>8?`\n…e mais ${ps.length-8} peça${ps.length-8>1?"s":""} no link`:"";
+    return `Oi${primeiro?`, ${primeiro}`:""}! 💜\n\nSeparei com carinho algumas peças do meu ateliê pensando em você ✨\n\nCada uma é feita à mão, ponto a ponto, com tempo, cuidado e muito amor. São peças únicas: não saem de uma fábrica, saem das minhas mãos 🧶\n\n${linhas.join("\n")}${mais}\n\n👉 Veja as fotos, as cores e todos os detalhes aqui:\n${linkSel()}\n\nAs peças de pronta entrega são poucas e não se repetem — se alguma tocar o seu coração, me chama que eu separo pra você 🤍\n\nSimara Lobui · Tricot Amor & Arte`;
+  };
+  // ── imagens para o WhatsApp ──
+  const nomeArq=(t)=>String(t||"peca").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").toLowerCase()||"peca";
+  const fotoParaArquivo=async(url,nome)=>{try{const r=await fetch(url);const b=await r.blob();const ext=((b.type||"image/jpeg").split("/")[1]||"jpg").replace("jpeg","jpg");return new File([b],`${nome}.${ext}`,{type:b.type||"image/jpeg"});}catch(e){return null;}};
+  const carregarImg=(src)=>new Promise(res=>{if(!src)return res(null);const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src;});
+  // uma imagem só, com as peças escolhidas — na identidade visual da marca
+  const gerarImagemCatalogo=async()=>{
+    const ps=pecasSel().slice(0,12);
+    const W=1080,pad=60,gap=36,cw=(W-pad*2-gap)/2,foto=cw,ch=foto+150,rows=Math.ceil(ps.length/2),topo=330,rod=190;
+    const H=topo+rows*(ch+gap)+rod;
+    const cv=document.createElement("canvas");cv.width=W;cv.height=H;const g=cv.getContext("2d");
+    const grad=g.createLinearGradient(0,0,0,H);grad.addColorStop(0,"#FFFFFF");grad.addColorStop(0.35,P.lilasClaro);grad.addColorStop(1,"#EEDDEC");g.fillStyle=grad;g.fillRect(0,0,W,H);
+    const fT="'Cinzel','Romans Story',Georgia,serif",fP="'Poppins',Arial,sans-serif";
+    g.textAlign="center";
+    const logo=await carregarImg(config.logoMarca);
+    if(logo){const lw=300,lh=lw*logo.height/logo.width;g.save();g.globalCompositeOperation="multiply";g.drawImage(logo,(W-lw)/2,26,lw,Math.min(lh,190));g.restore();}
+    else{g.fillStyle=P.oliva;g.font=`500 54px ${fT}`;g.fillText("SIMARA LOBUI",W/2,110);g.font=`20px ${fP}`;g.fillStyle=P.roxo;g.fillText("T R I C O T   A M O R   &   A R T E",W/2,150);}
+    const primeiro=paraCli.trim().split(" ")[0];
+    g.fillStyle=P.texto;g.font=`italic 38px 'Cormorant Garamond',Georgia,serif`;g.fillText(primeiro?`Separei estas peças para você, ${primeiro} ♡`:"Peças separadas com carinho para você ♡",W/2,262);
+    g.font=`20px ${fP}`;g.fillStyle=P.roxo;g.fillText("Feitas à mão, ponto a ponto · peças únicas",W/2,300);
+    const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
+    for(let i=0;i<ps.length;i++){
+      const p=ps[i],c=i%2,r=Math.floor(i/2),x=pad+c*(cw+gap),y=topo+r*(ch+gap);
+      g.save();g.shadowColor="rgba(35,53,90,0.12)";g.shadowBlur=18;g.shadowOffsetY=6;g.fillStyle="#fff";rr(x,y,cw,ch,18);g.fill();g.restore();
+      const im=await carregarImg(p.photos&&p.photos[0]);
+      g.save();rr(x,y,cw,foto,18);g.clip();
+      if(im){const s2=Math.max(foto/im.width,foto/im.height),iw=im.width*s2,ih=im.height*s2;g.drawImage(im,x+(foto-iw)/2,y+(foto-ih)/2,iw,ih);}
+      else{g.fillStyle=P.lilasClaro;g.fillRect(x,y,cw,foto);g.font="90px serif";g.fillStyle=P.roxo;g.fillText(p.img||"🧶",x+cw/2,y+foto/2+30);}
+      g.restore();
+      const tag=p.type==="pronta"?(disponivel(p)?"PRONTA ENTREGA":"ESGOTADA"):"SOB ENCOMENDA";
+      g.font=`600 15px ${fP}`;const tw=g.measureText(tag).width+28;g.fillStyle=p.type==="pronta"?P.marinho:P.roxo;rr(x+14,y+14,tw,32,16);g.fill();g.fillStyle="#fff";g.textAlign="left";g.fillText(tag,x+28,y+36);
+      g.textAlign="center";g.fillStyle=P.texto;g.font=`600 28px ${fP}`;
+      let nome=p.name||"";while(g.measureText(nome).width>cw-30&&nome.length>4)nome=nome.slice(0,-2);if(nome!==p.name)nome+="…";
+      g.fillText(nome,x+cw/2,y+foto+56);
+      g.fillStyle=P.roxo;g.font=`600 30px ${fP}`;g.fillText(preco(p),x+cw/2,y+foto+104);
+    }
+    const fy=H-rod+40;
+    g.fillStyle=P.texto;g.font=`22px ${fP}`;
+    if(pecasSel().length>12)g.fillText(`…e mais ${pecasSel().length-12} peças no link`,W/2,fy-10);
+    g.fillText("Veja cores e detalhes no link que te enviei 💜",W/2,fy+30);
+    g.fillStyle=P.roxo;g.font=`italic 26px 'Cormorant Garamond',Georgia,serif`;g.fillText("Criar · Inspirar · Motivar",W/2,fy+80);
+    return await new Promise(res=>cv.toBlob(b=>res(b),"image/jpeg",0.9));
+  };
+  const baixarBlob=(blob,nome)=>{const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);};
+  const [enviando,setEnviando]=useState(false);
+  const [artesProntas,setArtesProntas]=useState(null); // {chave, files}
+  const chaveSel=()=>selec.join(",")+"|"+paraCli;
+  // 1 arte de divulgação por peça (mesmo modelo do botão 📤 do produto), feita a partir da foto de capa
+  const gerarArtesSel=async()=>{
+    const ps=pecasSel().slice(0,10);const files=[];
+    for(const p of ps){
+      try{
+        if(!(p.photos&&p.photos[0]))continue;
+        const cv=await gerarArteDivulgacaoV2(p,config,"feed",0);
+        const b=await new Promise(res=>cv.toBlob(x=>res(x),"image/jpeg",0.92));
+        if(b)files.push(new File([b],`divulgacao-${nomeArq(p.name)}.jpg`,{type:"image/jpeg"}));
+      }catch(e){}
+    }
+    return files;
+  };
+  const enviarSel=async()=>{
+    if(!selec.length||enviando)return;
+    const texto=msgSel();
+    const tel=String(paraTel||"").replace(/\D/g,"");
+    // celular: compartilha as artes (1 por peça) + a mensagem; escolhe a cliente no WhatsApp
+    if(waEhCelular()&&navigator.canShare){
+      let files=artesProntas&&artesProntas.chave===chaveSel()?artesProntas.files:null;
+      if(!files){setEnviando(true);files=await gerarArtesSel();setEnviando(false);setArtesProntas({chave:chaveSel(),files});}
+      try{
+        if(files.length&&navigator.canShare({files})){await navigator.share({files,text:texto});return;}
+      }catch(e){
+        if(e&&e.name==="AbortError")return;
+        if(e&&e.name==="NotAllowedError"){showSavedGlobal("Artes prontas ✨ Toque de novo em “Enviar” para abrir o WhatsApp.");return;}
+      }
+    }
+    // computador: abre a conversa com a mensagem e baixa as artes (1 por peça) para anexar
+    waAbrirUrl(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`);
+    setEnviando(true);
+    try{
+      const files=await gerarArtesSel();
+      for(const f of files){baixarBlob(f,f.name);await new Promise(r=>setTimeout(r,350));}
+      showSavedGlobal(files.length?`${files.length} arte${files.length>1?"s":""} baixada${files.length>1?"s":""} — é só anexar na conversa do WhatsApp 💜`:"Mensagem pronta no WhatsApp (as peças não têm foto para gerar a arte).");
+    }catch(e){}
+    setEnviando(false);
+  };
+  const baixarImagemSel=async()=>{if(!selec.length)return;setEnviando(true);try{const b=await gerarImagemCatalogo();if(b)baixarBlob(b,`pecas-para-${nomeArq(paraCli.trim().split(" ")[0]||"voce")}.jpg`);}catch(e){}setEnviando(false);};
 
   const preco=p=>p.valorPorTamanho?.length>0?`A partir de ${fmtBRL(Math.min(...p.valorPorTamanho.map(v=>v.preco)))}`:fmtBRL(p.price);
 
@@ -15338,7 +15441,13 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
         .dest-card{flex:0 0 calc(33% - 11px);}
         @media(max-width:640px){.nav-secoes{display:none !important;}}
         .hero-boutique{min-height:62vh;}
-        @media(max-width:640px){.hero-boutique{min-height:auto;padding:48px 20px 44px !important;}}
+        @media(max-width:640px){.hero-boutique{min-height:560px;}}
+        @media(max-width:640px){.seta-topo{display:none !important;}}
+        .so-desktop{display:none;}
+        @media(min-width:1000px){.so-desktop{display:flex;}.so-celular{display:none !important;}}
+        @keyframes flutuarL{0%,100%{transform:translateY(-50%) rotate(-1.2deg);}50%{transform:translateY(calc(-50% - 10px)) rotate(-0.4deg);}}
+        @keyframes flutuarR{0%,100%{transform:translateY(-50%) rotate(1.2deg);}50%{transform:translateY(calc(-50% - 10px)) rotate(0.4deg);}}
+        .slide-topo{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:60px 24px 70px;transition:opacity .9s ease;}
         @media(max-width:640px){.dest-card{flex:0 0 75vw;}}
       `}</style>
 
@@ -15376,7 +15485,8 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
             <input list="cat-clientes" value={paraCli} onChange={e=>{const v=e.target.value;setParaCli(v);const c=(clients||[]).find(x=>x&&x.name===v);if(c&&c.phone)setParaTel(c.phone);}} placeholder="Nome da cliente (opcional)" style={{flex:"1 1 180px",fontSize:12,padding:"7px 10px",border:`1px solid ${P.lilas}`,borderRadius:6,background:"#fff"}}/>
             <datalist id="cat-clientes">{(clients||[]).filter(c=>c&&c.name).map(c=><option key={c.id} value={c.name}/>)}</datalist>
             <input value={paraTel} onChange={e=>setParaTel(e.target.value)} placeholder="WhatsApp (opcional)" style={{flex:"0 1 150px",fontSize:12,padding:"7px 10px",border:`1px solid ${P.lilas}`,borderRadius:6,background:"#fff"}}/>
-            <button disabled={!selec.length} onClick={()=>waAbrirUrl(`https://wa.me/${String(paraTel||"").replace(/\D/g,"")}?text=${encodeURIComponent(msgSel())}`)} style={{background:selec.length?"#25D366":"#ccc",color:"#fff",border:"none",borderRadius:20,padding:"8px 14px",fontSize:12,fontWeight:700,cursor:selec.length?"pointer":"not-allowed"}}>📲 Enviar no WhatsApp</button>
+            <button disabled={!selec.length||enviando} onClick={enviarSel} title="Vai 1 arte de divulgação por peça (foto de capa). No computador, abre a conversa e baixa as artes para anexar." style={{background:selec.length?"#25D366":"#ccc",color:"#fff",border:"none",borderRadius:20,padding:"8px 14px",fontSize:12,fontWeight:700,cursor:selec.length?"pointer":"not-allowed"}}>{enviando?"⏳ Preparando artes…":(waEhCelular()&&artesProntas&&artesProntas.chave===chaveSel()?"📲 Artes prontas — toque para enviar":"📲 Enviar no WhatsApp com fotos")}</button>
+            <button disabled={!selec.length||enviando} onClick={baixarImagemSel} style={{background:"transparent",border:`1.5px solid ${P.lilas}`,color:P.texto,borderRadius:20,padding:"7px 12px",fontSize:12,fontWeight:600,cursor:selec.length?"pointer":"not-allowed"}}title="Uma imagem só, com todas as peças selecionadas">🖼️ Imagem-resumo</button>
             <button disabled={!selec.length} onClick={()=>{const l=linkSel();try{navigator.clipboard.writeText(l);showSavedGlobal("Link das peças copiado!");}catch(e){prompt("Copie o link:",l);}}} style={{background:"transparent",border:`1.5px solid ${P.roxo}`,color:P.roxo,borderRadius:20,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:selec.length?"pointer":"not-allowed"}}>🔗 Copiar link</button>
             {selec.length>0&&<button onClick={()=>window.open(linkSel(),"_blank")} style={{background:"transparent",border:"none",color:P.oliva,fontSize:11,textDecoration:"underline",cursor:"pointer"}}>ver como a cliente vê</button>}
             <button onClick={()=>{setMontar(false);setSelec([]);}} style={{background:"transparent",border:"none",color:P.texto,fontSize:12,cursor:"pointer",marginLeft:"auto"}}>✕ Fechar</button>
@@ -15402,10 +15512,12 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
       </div>}
 
       {!curado&&<>
-      {/* HERO — luz quente, como a vitrine da boutique */}
-      <div id="sec-inicio" className="hero-boutique" style={{background:`radial-gradient(ellipse at 50% 15%,#FFFFFF 0%,${P.lilasClaro} 45%,#EEDDEC 80%,#E7D2E4 100%)`,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",textAlign:"center",padding:"70px 24px",position:"relative",overflow:"hidden",borderBottom:`1px solid ${P.lilas}`}}>
-        <div style={{position:"absolute",top:-60,left:"8%",width:260,height:260,borderRadius:"50%",background:`radial-gradient(circle,${P.lilas}66,transparent 70%)`,pointerEvents:"none"}}/>
-        <div style={{position:"absolute",bottom:-80,right:"6%",width:320,height:320,borderRadius:"50%",background:`radial-gradient(circle,${P.roxo}18,transparent 70%)`,pointerEvents:"none"}}/>
+      {/* TOPO — computador: boas-vindas fixa no centro + banners clarinhos nas laterais */}
+      <div id="sec-inicio">
+      <div className="hero-boutique so-desktop" style={{position:"relative",overflow:"hidden",alignItems:"center",justifyContent:"center",borderBottom:`1px solid ${P.lilas}`,background:`radial-gradient(ellipse at 50% 15%,#FFFFFF 0%,${P.lilasClaro} 45%,#EEDDEC 80%,#E7D2E4 100%)`}}>
+        <div style={{position:"relative",display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",padding:"60px 24px 70px"}}>
+              <div style={{position:"absolute",top:-60,left:"8%",width:260,height:260,borderRadius:"50%",background:`radial-gradient(circle,${P.lilas}66,transparent 70%)`,pointerEvents:"none"}}/>
+              <div style={{position:"absolute",bottom:-80,right:"6%",width:320,height:320,borderRadius:"50%",background:`radial-gradient(circle,${P.roxo}18,transparent 70%)`,pointerEvents:"none"}}/>
         <div style={{position:"relative",maxWidth:620}}>
           <div style={{fontSize:10,color:P.roxo,letterSpacing:"6px",textTransform:"uppercase",marginBottom:16}}>Bem-vinda à minha boutique</div>
           {config.logoMarca?<img src={config.logoMarca} alt="Simara Lobui · Tricot Amor & Arte" style={{width:"min(280px,70vw)",height:"auto",display:"block",margin:"0 auto 14px",mixBlendMode:"multiply"}}/>:<>
@@ -15421,6 +15533,68 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           </div>
           <div style={{fontSize:10,color:P.oliva,letterSpacing:"3px",textTransform:"uppercase",marginTop:26}}>Criar · Inspirar · Motivar</div>
         </div>
+        </div>
+        {bannersFoto.length>0&&[0,1].map(lado=>{
+          const n=bannersFoto.length;const idx=(ladoIdx+(lado?Math.ceil(n/2):0))%n;
+          return <div key={lado} onClick={()=>document.getElementById("sec-galeria")?.scrollIntoView({behavior:"smooth"})} style={{position:"absolute",top:"50%",[lado?"right":"left"]:"4%",width:"clamp(190px,18vw,280px)",height:"72%",borderRadius:22,overflow:"hidden",cursor:"pointer",background:P.lilasClaro,border:`1px solid ${P.lilas}`,boxShadow:"0 14px 34px rgba(35,53,90,0.10)",animation:`${lado?"flutuarR":"flutuarL"} ${lado?7:6}s ease-in-out infinite`,zIndex:1}}>
+            {bannersFoto.map((bn,k)=><img key={bn.id} src={bn.foto} alt="" aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",opacity:k===idx?0.6:0,filter:"saturate(0.8)",transition:"opacity 1.4s ease"}}/>)}
+            <div style={{position:"absolute",inset:0,background:"linear-gradient(180deg,rgba(255,255,255,0.10) 0%,rgba(247,239,246,0.25) 55%,rgba(255,255,255,0.92) 100%)"}}/>
+            {bannersFoto.map((bn,k)=><div key={bn.id} style={{position:"absolute",left:0,right:0,bottom:0,padding:"14px 14px 16px",textAlign:"center",opacity:k===idx?1:0,transition:"opacity 1.4s ease"}}>
+              <div style={{fontFamily:FONTE_MARCA,fontSize:17,fontWeight:500,color:P.oliva,letterSpacing:"0.04em",lineHeight:1.2}}>{bn.title}</div>
+              {bn.sub&&<div style={{fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:13,color:P.roxo,lineHeight:1.35,marginTop:4}}>{bn.sub}</div>}
+            </div>)}
+          </div>;
+        })}
+      </div>
+      {/* TOPO — carrossel: boas-vindas + banners do cadastro */}
+      <div className="hero-boutique so-celular" onMouseEnter={()=>setPausado(true)} onMouseLeave={()=>setPausado(false)}
+        onTouchStart={e=>{toqueX.current=e.touches[0].clientX;}} onTouchEnd={e=>{if(toqueX.current==null)return;const dx=e.changedTouches[0].clientX-toqueX.current;toqueX.current=null;if(Math.abs(dx)>45&&slidesTopo.length>1)setSlideIdx(i=>(i+(dx<0?1:-1)+slidesTopo.length)%slidesTopo.length);}}
+        style={{position:"relative",overflow:"hidden",borderBottom:`1px solid ${P.lilas}`,background:`radial-gradient(ellipse at 50% 15%,#FFFFFF 0%,${P.lilasClaro} 45%,#EEDDEC 80%,#E7D2E4 100%)`}}>
+        {slidesTopo.map((sl,k)=>(
+          <div key={sl.id} className="slide-topo" aria-hidden={k!==slideIdx} style={{opacity:k===slideIdx?1:0,pointerEvents:k===slideIdx?"auto":"none",zIndex:k===slideIdx?2:1,background:sl.marca?`radial-gradient(ellipse at 50% 15%,#FFFFFF 0%,${P.lilasClaro} 45%,#EEDDEC 80%,#E7D2E4 100%)`:"transparent"}}>
+            {sl.marca?<>
+              <div style={{position:"absolute",top:-60,left:"8%",width:260,height:260,borderRadius:"50%",background:`radial-gradient(circle,${P.lilas}66,transparent 70%)`,pointerEvents:"none"}}/>
+              <div style={{position:"absolute",bottom:-80,right:"6%",width:320,height:320,borderRadius:"50%",background:`radial-gradient(circle,${P.roxo}18,transparent 70%)`,pointerEvents:"none"}}/>
+        <div style={{position:"relative",maxWidth:620}}>
+          <div style={{fontSize:10,color:P.roxo,letterSpacing:"6px",textTransform:"uppercase",marginBottom:16}}>Bem-vinda à minha boutique</div>
+          {config.logoMarca?<img src={config.logoMarca} alt="Simara Lobui · Tricot Amor & Arte" style={{width:"min(280px,70vw)",height:"auto",display:"block",margin:"0 auto 14px",mixBlendMode:"multiply"}}/>:<>
+            <div style={{fontFamily:FONTE_MARCA,fontSize:"clamp(34px,7vw,64px)",fontWeight:500,color:P.oliva,letterSpacing:"0.06em",lineHeight:1.1,marginBottom:10}}>SIMARA LOBUI</div>
+            <div style={{fontSize:12,color:P.oliva,letterSpacing:"6px",textTransform:"uppercase",marginBottom:22}}>Tricot Amor & Arte</div>
+          </>}
+          <div style={{width:48,height:1,background:P.madeira,margin:"0 auto 22px"}}/>
+          <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:"clamp(18px,2.6vw,24px)",color:P.roxo,fontStyle:"italic",lineHeight:1.5,marginBottom:8}}>Arte que inspira! ♡</p>
+          <p style={{fontSize:13,color:P.texto,opacity:0.72,lineHeight:1.7,marginBottom:30}}>Peças de crochê e tricô feitas à mão, com calma, café e carinho —<br/>para acolher você e quem você ama.</p>
+          <div style={{display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap"}}>
+            <button onClick={()=>document.getElementById(prontas.length?"sec-pronta":"sec-galeria")?.scrollIntoView({behavior:"smooth"})} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:30,padding:"14px 30px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase",boxShadow:`0 6px 20px ${P.roxo}40`}}>Ver as peças ›</button>
+            <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:"rgba(255,255,255,0.7)",color:P.oliva,border:`1.5px solid ${P.oliva}`,borderRadius:30,padding:"14px 30px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase"}}>Fazer encomenda</button>
+          </div>
+          <div style={{fontSize:10,color:P.oliva,letterSpacing:"3px",textTransform:"uppercase",marginTop:26}}>Criar · Inspirar · Motivar</div>
+        </div>
+            </>:<>
+              <div style={{position:"absolute",inset:0,background:`radial-gradient(ellipse at 50% 15%,#FFFFFF 0%,${P.lilasClaro} 45%,#E7D2E4 100%)`}}/>
+              {sl.foto&&<img src={sl.foto} alt="" aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",opacity:0.32,filter:"saturate(0.75) blur(1.5px)",transform:"scale(1.03)"}}/>}
+              {sl.foto&&<div style={{position:"absolute",inset:0,background:`radial-gradient(ellipse at 50% 50%,rgba(255,255,255,0.72) 0%,rgba(247,239,246,0.55) 45%,rgba(231,210,228,0.35) 100%)`}}/>}
+              <div style={{position:"relative",maxWidth:680}}>
+                <div style={{fontSize:10,color:P.roxo,letterSpacing:"6px",textTransform:"uppercase",marginBottom:12}}>Simara Lobui · Tricot Amor & Arte</div>
+                {sl.title&&<div style={{fontFamily:FONTE_MARCA,fontSize:"clamp(28px,5.5vw,54px)",fontWeight:500,color:P.oliva,letterSpacing:"0.04em",lineHeight:1.15,marginBottom:12,textShadow:"0 1px 12px rgba(255,255,255,0.8)"}}>{sl.title}</div>}
+                {sl.sub&&<p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:"clamp(17px,2.4vw,22px)",fontStyle:"italic",color:P.roxo,lineHeight:1.5,marginBottom:24,textShadow:"0 1px 10px rgba(255,255,255,0.8)"}}>{sl.sub}</p>}
+                <div style={{display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap"}}>
+                  <button onClick={()=>document.getElementById(prontas.length?"sec-pronta":"sec-galeria")?.scrollIntoView({behavior:"smooth"})} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:30,padding:"13px 28px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase",boxShadow:`0 6px 20px ${P.roxo}55`}}>Ver as peças ›</button>
+                  <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:"rgba(255,255,255,0.7)",color:P.oliva,border:`1.5px solid ${P.oliva}`,borderRadius:30,padding:"13px 28px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"2px",textTransform:"uppercase",backdropFilter:"blur(4px)"}}>Fazer encomenda</button>
+                </div>
+              </div>
+            </>}
+          </div>
+        ))}
+        {slidesTopo.length>1&&<>
+          <button className="seta-topo" aria-label="Anterior" onClick={()=>setSlideIdx(i=>(i-1+slidesTopo.length)%slidesTopo.length)} style={{position:"absolute",left:14,top:"50%",transform:"translateY(-50%)",zIndex:5,width:40,height:40,borderRadius:"50%",border:`1px solid ${P.lilas}`,background:"rgba(255,255,255,0.75)",color:P.oliva,fontSize:20,cursor:"pointer"}}>‹</button>
+          <button className="seta-topo" aria-label="Próximo" onClick={()=>setSlideIdx(i=>(i+1)%slidesTopo.length)} style={{position:"absolute",right:14,top:"50%",transform:"translateY(-50%)",zIndex:5,width:40,height:40,borderRadius:"50%",border:`1px solid ${P.lilas}`,background:"rgba(255,255,255,0.75)",color:P.oliva,fontSize:20,cursor:"pointer"}}>›</button>
+          <div style={{position:"absolute",bottom:18,left:0,right:0,display:"flex",gap:7,justifyContent:"center",zIndex:5}}>
+            {slidesTopo.map((sl,k)=><button key={sl.id} aria-label={`Banner ${k+1}`} onClick={()=>setSlideIdx(k)} style={{width:k===slideIdx?24:8,height:8,borderRadius:4,border:"none",padding:0,cursor:"pointer",background:k===slideIdx?P.roxo:"rgba(216,180,206,0.9)",transition:"all .3s"}}/>)}
+          </div>
+        </>}
+      </div>
+
       </div>
 
       {/* DESTAQUES DO ATELIÊ */}
