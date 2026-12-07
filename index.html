@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v170 · 2026-12-04 botao-atualizar-nuvem";
+const APP_BUILD = "v173 · 2026-12-07 catalogo-cartao-enquadramento";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -187,6 +187,67 @@ const calcProximaEntrega = (orders, produto, config) => {
   return { novaEntrega, diasProd, buffer, envio, base };
 };
 const waMsg = txt => encodeURIComponent(txt);
+// ─── Mensagens de divulgação (editáveis em Configurações → Empresas → Artesanato) ───
+const MSG_GRUPOS_PADRAO=`Olá! 💜
+
+Preparei um espaço online para você conhecer um pouquinho das minhas criações em crochê e tricô.
+Cada peça é feita à mão, com carinho, cuidado e atenção aos detalhes.
+
+☀️ MODA VERÃO
+Leveza e elegância na medida certa!
+
+❄️ INVERNO
+Peças que abraçam e aquecem com estilo!
+
+🏠 PARA CASA
+Aconchego, textura e elegância para transformar seu ambiente.
+
+🎁 PARA PRESENTEAR
+Peças afetivas e exclusivas, criadas para tornar momentos ainda mais especiais.
+
+👜 PARA USAR
+Acessórios práticos e cheios de estilo para acompanhar você no dia a dia.
+
+👗 PARA VESTIR
+Tricô e crochê autoral para vestir com personalidade e estilo.
+Você encontrará bolsas, acessórios, peças de vestir, itens para casa e muito mais!
+
+Temos opções à pronta-entrega e também peças por encomenda.
+Gostou de alguma peça?
+
+🛍️ Você pode comprar diretamente pelo link, clicando no botão Comprar da peça escolhida.
+
+💬 Ou, se preferir, me chame no direct, conte qual peça chamou sua atenção e conversaremos sobre os detalhes.
+
+Será um prazer apresentar minhas criações a você!
+
+🧶 Simara Lobui | Tricot Amor & Arte
+👉 {link}
+
+(19) 9 8871-7228`;
+const MSG_SELECAO_PADRAO=`Olá, {nome}! 💜
+
+Separei algumas das minhas criações em crochê e tricô pensando em você.
+Cada peça é feita à mão, com carinho, cuidado e atenção aos detalhes.
+
+{pecas}
+
+Gostou de alguma peça?
+
+🛍️ Você pode comprar diretamente pelo link, clicando no botão Comprar da peça escolhida.
+
+💬 Ou, se preferir, me responda por aqui contando qual peça chamou sua atenção e conversaremos sobre os detalhes.
+
+Será um prazer apresentar minhas criações a você!
+
+🧶 Simara Lobui | Tricot Amor & Arte
+👉 {link}`;
+const preencherMsg=(modelo,vars)=>{
+  let t=String(modelo||"");
+  if(!String(vars.nome||"").trim())t=t.replace(/,?[ \t]*\{nome\}/g,""); // "Olá, {nome}!" vira "Olá!" quando não tem nome
+  Object.entries(vars).forEach(([k,v])=>{t=t.split("{"+k+"}").join(String(v??""));});
+  return t;
+};
 // ─── WhatsApp ───
 // corrige o número (coloca o 55 do Brasil quando vier só DDD + número)
 function waAjustaUrl(url){try{const m=String(url).match(/^https:\/\/wa\.me\/(\d*)(.*)$/);if(!m)return url;let d=m[1];if(d&&d.length>=10&&d.length<=11)d="55"+d;return `https://wa.me/${d}${m[2]}`;}catch(e){return url;}}
@@ -2046,10 +2107,14 @@ const gerarArteDivulgacaoV2=async(p,config,formato,seed)=>{
   // destaque e um trechinho emocional (campo Sensação). Fica colado nas
   // informações do painel; um degradê escuro suave só atrás do texto garante leitura. ═══
   const topTxtMaxW=W-padL-padR;
-  const nomeTxt=p.name||"Produto";
-  const nomeWords=nomeTxt.trim().split(/\s+/).filter(Boolean);
-  const tagTxt=(nomeWords.length>1?nomeWords[0]:(p.category||"")).toUpperCase();
-  const tituloWords=nomeWords.length>1?nomeWords.slice(1):nomeWords;
+  const nomeTxt=String(p.name||"Produto").trim();
+  // "Chapéu de Crochê - Bucket Hat" → nome "Chapéu de Crochê" + destaque em itálico "Bucket Hat"
+  const partesNome=nomeTxt.split(/\s+[-–—|]\s+/);
+  const nomePrincipal=partesNome[0];
+  const nomeDestaque=partesNome.slice(1).join(" ").trim();
+  const tagTxt=String(p.subcategory||p.category||"").trim().toUpperCase();
+  const F_TIT="'Cormorant Garamond',Georgia,serif";
+  try{await Promise.all([document.fonts.load(`500 80px ${F_TIT}`),document.fonts.load(`italic 500 80px ${F_TIT}`)]);}catch(e){}
   const taglineSrc=String(p.sensacao||p.beneficio||p.caracteristicas||"").trim();
   // draw=false só mede a altura; draw=true desenha a partir de yTop
   const blocoNome=(draw,yTop)=>{
@@ -2057,20 +2122,27 @@ const gerarArteDivulgacaoV2=async(p,config,formato,seed)=>{
     ctx.textAlign="left";
     if(tagTxt){
       ty+=16;
-      if(draw){ctx.font="bold 15px Arial,sans-serif";ctx.letterSpacing="3px";ctx.fillStyle=LILAS_CLARO;ctx.fillText(tagTxt,padL,ty);ctx.letterSpacing="0px";}
-      ty+=10;
+      if(draw){
+        ctx.strokeStyle=LILAS_CLARO;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(padL,ty-5);ctx.lineTo(padL+34,ty-5);ctx.stroke();
+        ctx.font="500 15px Arial,sans-serif";ctx.letterSpacing="5px";ctx.fillStyle=LILAS_CLARO;ctx.fillText(tagTxt,padL+48,ty);ctx.letterSpacing="0px";
+      }
+      ty+=18;
     }
-    let tituloSize=60,linhasBranco=[],ultimaPalavra="";
-    for(const sz of [84,74,66,58,50,42,36]){
-      ctx.font=`bold ${sz}px Georgia,serif`;
-      const resto=tituloWords.slice(0,-1).join(" ");
-      const ls=resto?wrapLines(resto,topTxtMaxW):[];
-      if(ls.length<=2||sz===36){tituloSize=sz;linhasBranco=ls;ultimaPalavra=tituloWords[tituloWords.length-1]||"";break;}
+    // nome principal: serifa elegante, peso leve, até 2 linhas
+    let tituloSize=80,linhas=[];
+    for(const sz of [104,94,86,78,70,62,54,46]){
+      ctx.font=`500 ${sz}px ${F_TIT}`;
+      const ls=wrapLines(nomePrincipal,topTxtMaxW);
+      if(ls.length<=2||sz===46){tituloSize=sz;linhas=ls;break;}
     }
-    linhasBranco.forEach(l=>{ty+=tituloSize*0.9;if(draw){ctx.font=`bold ${tituloSize}px Georgia,serif`;ctx.fillStyle="#FFFFFF";ctx.fillText(l,padL,ty);}});
-    if(ultimaPalavra){
-      ty+=tituloSize*0.9;
-      if(draw){ctx.font=`italic ${tituloSize}px Georgia,serif`;ctx.fillStyle=LILAS_CLARO;ctx.fillText(ultimaPalavra,padL,ty);}
+    linhas.forEach(l=>{ty+=tituloSize*0.92;if(draw){ctx.font=`500 ${tituloSize}px ${F_TIT}`;ctx.letterSpacing="0.5px";ctx.fillStyle="#FFFFFF";ctx.fillText(l,padL,ty);ctx.letterSpacing="0px";}});
+    // destaque (depois do traço) em itálico lilás, um pouco menor
+    if(nomeDestaque){
+      let dz=Math.round(tituloSize*0.78);
+      ctx.font=`italic 500 ${dz}px ${F_TIT}`;
+      while(ctx.measureText(nomeDestaque).width>topTxtMaxW&&dz>34){dz-=4;ctx.font=`italic 500 ${dz}px ${F_TIT}`;}
+      ty+=dz*1.0;
+      if(draw){ctx.fillStyle=LILAS_CLARO;ctx.fillText(nomeDestaque,padL+4,ty);}
     }
     return ty-yTop;
   };
@@ -2096,12 +2168,12 @@ const gerarArteDivulgacaoV2=async(p,config,formato,seed)=>{
       colLineH=Math.round(sz*1.42);
       colsLinhas=camposCols.map(c=>wrapLines(c.txt,colW));
       const maxLinhas=Math.max(...colsLinhas.map(ls=>ls.length));
-      const colContentH=circleR*2+rowGap+labelH+6+maxLinhas*colLineH;
+      const colContentH=maxLinhas*colLineH;
       if(colContentH<=H*0.34||sz===10.5){colFontSz=sz;break;}
     }
   }
   const maxLinhasFinal=colsLinhas.length?Math.max(...colsLinhas.map(ls=>ls.length)):0;
-  const colsBlockH=camposCols.length?(circleR*2+rowGap+labelH+6+maxLinhasFinal*colLineH):0;
+  const colsBlockH=camposCols.length?(maxLinhasFinal*colLineH):0;
   const bottomRowH=64;
   const dividerGap=camposCols.length?26:0;
   const panelContentH=panelPadTop+colsBlockH+dividerGap+bottomRowH+panelPadBottom;
@@ -2131,19 +2203,10 @@ const gerarArteDivulgacaoV2=async(p,config,formato,seed)=>{
   let cy=panelY+panelPadTop;
   camposCols.forEach((c,i)=>{
     const cx=panelPadX+i*(colW+colGap);
-    ctx.beginPath();ctx.arc(cx+circleR,cy+circleR,circleR,0,Math.PI*2);
-    ctx.fillStyle=ROXO;ctx.fill();
-    ctx.save();
-    ctx.textAlign="center";ctx.textBaseline="middle";
-    ctx.font="15px Georgia,serif";ctx.fillStyle=CREME;
-    ctx.fillText(c.icone,cx+circleR,cy+circleR+1);
-    ctx.restore();
+    if(i>0){ctx.strokeStyle="rgba(165,99,162,0.28)";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx-colGap/2,cy-4);ctx.lineTo(cx-colGap/2,cy+colsBlockH-colLineH*0.4);ctx.stroke();}
     ctx.textAlign="left";
-    ctx.font="bold 12px Arial,sans-serif";ctx.letterSpacing="1.2px";ctx.fillStyle=ROXO;
-    ctx.fillText(c.label,cx+circleR*2+10,cy+circleR+4);
-    ctx.letterSpacing="0px";
     ctx.font=`${colFontSz}px Georgia,serif`;ctx.fillStyle=TXT_ESCURO;
-    let ly=cy+circleR*2+rowGap+labelH;
+    let ly=cy+colFontSz;
     (colsLinhas[i]||[]).forEach(l=>{ctx.fillText(l,cx,ly);ly+=colLineH;});
   });
 
@@ -2259,6 +2322,37 @@ const ArteDivulgacaoV2Preview=({produto,config})=>{
   );
 };
 
+// ─── Enquadramento da foto de capa: posição (x,y em %) e zoom, salvos em produto.capaPos ───
+const capaChave=(foto)=>foto?`${String(foto).length}:${String(foto).slice(-24)}`:"";
+const capaEstilo=(p)=>{
+  const pos=p&&p.capaPos;const foto=p&&p.photos&&p.photos[0];
+  if(!pos||!foto||pos.chave!==capaChave(foto))return{objectPosition:"50% 50%"};
+  const x=Number(pos.x??50),y=Number(pos.y??50),z=Number(pos.zoom||1);
+  return{objectPosition:`${x}% ${y}%`,transform:z>1?`scale(${z})`:undefined,transformOrigin:`${x}% ${y}%`};
+};
+const EnquadrarCapa=({foto,pos,onChange})=>{
+  const ok=pos&&pos.chave===capaChave(foto);
+  const x=ok?Number(pos.x??50):50,y=ok?Number(pos.y??50):50,z=ok?Number(pos.zoom||1):1;
+  const arr=useRef(null);
+  const salvar=(nx,ny,nz)=>onChange({x:Math.round(Math.min(100,Math.max(0,nx))),y:Math.round(Math.min(100,Math.max(0,ny))),zoom:Math.round(nz*100)/100,chave:capaChave(foto)});
+  const down=e=>{arr.current={sx:e.clientX,sy:e.clientY,x,y,w:e.currentTarget.clientWidth,h:e.currentTarget.clientHeight};e.currentTarget.setPointerCapture&&e.currentTarget.setPointerCapture(e.pointerId);};
+  const move=e=>{const a=arr.current;if(!a)return;const f=1.4/Math.max(1,z*0.9);salvar(a.x-(e.clientX-a.sx)/a.w*100*f,a.y-(e.clientY-a.sy)/a.h*100*f,z);};
+  const up=()=>{arr.current=null;};
+  if(!foto)return null;
+  return(<div style={{display:"flex",gap:14,alignItems:"flex-start",flexWrap:"wrap",background:C.linho,borderRadius:8,padding:12,marginTop:10}}>
+    <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      style={{width:170,aspectRatio:"4/5",borderRadius:14,overflow:"hidden",position:"relative",cursor:"grab",touchAction:"none",border:`2px solid ${C.areia}`,background:"#fff",flexShrink:0}}>
+      <img src={foto} alt="" draggable={false} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",userSelect:"none",pointerEvents:"none",...capaEstilo({photos:[foto],capaPos:{x,y,zoom:z,chave:capaChave(foto)}})}}/>
+    </div>
+    <div style={{flex:"1 1 200px",minWidth:180}}>
+      <div style={{fontSize:12,fontWeight:700,color:C.cafe,marginBottom:4}}>🎯 Enquadramento da capa no catálogo</div>
+      <div style={{fontSize:11,color:C.oliva,lineHeight:1.5,marginBottom:10}}>Arraste a foto para posicionar a peça e use o zoom para aproximar. É assim que ela aparece no cartão do catálogo. A foto original não é alterada.</div>
+      <label style={{fontSize:11,color:C.cafe,display:"block",marginBottom:4}}>Zoom: <b>{Math.round(z*100)}%</b></label>
+      <input type="range" min="1" max="2.5" step="0.05" value={z} onChange={e=>salvar(x,y,Number(e.target.value))} style={{width:"100%",accentColor:C.oliva}}/>
+      <button type="button" onClick={()=>onChange(null)} style={{marginTop:8,background:"none",border:`1px solid ${C.areia}`,borderRadius:14,padding:"4px 12px",fontSize:11,color:C.cafe,cursor:"pointer"}}>↺ Centralizar</button>
+    </div>
+  </div>);
+};
 const Products = ({products,setProducts,categories,subcategories,config,stockSup,modelos=[]}) => {
   const [search,setSearch]=useState("");
   const [catF,setCatF]=useState("Todos");
@@ -2416,6 +2510,7 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
       {modal&&(
         <Modal title={modal==="new"?"Novo Produto":"Editar Produto"} onClose={()=>setModal(null)} wide>
           <PhotoUp photos={form.photos||[]} onChange={v=>setForm(f=>({...f,photos:v}))}/>
+          {form.photos&&form.photos[0]&&<EnquadrarCapa foto={form.photos[0]} pos={form.capaPos} onChange={v=>setForm(f=>({...f,capaPos:v||undefined}))}/>}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginTop:12}}>
             <div style={{gridColumn:"1/-1"}}><Inp label="Nome do produto" value={form.name} onChange={v=>setForm(f=>({...f,name:v}))}/></div>
             <Sel label="Categoria" value={form.category} onChange={v=>setForm(f=>({...f,category:v,subcategory:""}))} options={categories}/>
@@ -4442,6 +4537,12 @@ const ParcelasFornecedor=({finance=[],contas=[],clients=[],setFinance,onClose,pa
 
 const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categorias={despesa:[],receita:[]},setCategorias,faturas=[],setFaturas,initialTab="rec",initialSubContas="contas",esconderAbas=false,centros=CENTROS,projects=[],setProjects,setView}) => {
   const [verForn,setVerForn]=useState(false);
+  // Contas a Pagar: compras do cartão agrupadas numa linha por fatura (dá pra ver separado se quiser)
+  const [cartaoSeparado,setCartaoSeparado]=useState(false);
+  const [fatAberta,setFatAberta]=useState(null);
+  const [baixaFat,setBaixaFat]=useState(null);
+  const [baixaFatConta,setBaixaFatConta]=useState("");
+  const [baixaFatData,setBaixaFatData]=useState("");
   const [tab,setTab]=useState(initialTab);
   const [filtTipoNeg,setFiltTipoNeg]=useState("todos");
   const [catModal,setCatModal]=useState(null); // {tipo:"despesa"|"receita"}
@@ -4569,6 +4670,20 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     setFinance(prev=>prev.map(x=>f.itensIds.includes(x.id)?{...x,pago:true,dataPagamento:today,contaId:contaId||x.contaId}:x));
     if(contaId)setContas(prev=>prev.map(c=>c.id===contaId?{...c,saldo:(c.saldo||0)-f.valorTotal}:c));
     showSavedGlobal("Fatura paga! Limite liberado.");
+  };
+  const pagarFaturaGrupo=(g,contaId,data)=>{
+    const ids=g.itens.filter(i=>!i.pago).map(i=>i.id);
+    if(!ids.length)return;
+    const total=g.itens.filter(i=>!i.pago).reduce((a,i)=>a+vef(i),0);
+    const dia=data||today;
+    if(setFaturas){
+      const fat=faturas.find(x=>x.cartaoContaId===g.cartaoId&&x.competencia===g.comp&&x.status!=="Paga");
+      if(fat)setFaturas(prev=>prev.map(x=>x.id===fat.id?{...x,status:"Paga",dataPagamento:dia,contaPagamentoId:contaId,valorPago:total}:x));
+      else setFaturas(prev=>[...prev,{id:uid(),cartaoContaId:g.cartaoId,cartaoNome:g.cartaoNome,competencia:g.comp,vencimento:g.venc,valorTotal:total,valorPago:total,itensIds:ids,status:"Paga",dataPagamento:dia,contaPagamentoId:contaId}]);
+    }
+    setFinance(prev=>prev.map(x=>ids.includes(x.id)?{...x,pago:true,dataPagamento:dia,contaId:contaId||x.contaId}:x));
+    if(contaId)setContas(prev=>prev.map(c=>c.id===contaId?{...c,saldo:(c.saldo||0)-total}:c));
+    showSavedGlobal(`Fatura ${g.cartaoNome} ${pfCompetenciaLabel(g.comp)} paga! Limite liberado.`);
   };
   const reabrirFatura=(f)=>{
     if(!setFaturas)return;
@@ -5027,7 +5142,21 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         const base=finance.filter(f=>f.type===tipoAlvo&&!f.isTransferencia&&modoOk(f)&&filtraTipoNeg(f)&&(
           !buscaFin||filtraBusca(f)
         ));
-        const lista=[...base].sort((a,b)=>modoPer==="pago"?(a.dataPagamento||"").localeCompare(b.dataPagamento||""):(a.dataVencimento||"").localeCompare(b.dataVencimento||""));
+        const ehCompraCartao=f=>tab==="pag"&&f.formaPagamento==="Cartão de crédito"&&!!f.cartaoContaId;
+        const agrupar=tab==="pag"&&!cartaoSeparado;
+        const gruposFat=(()=>{
+          if(!agrupar)return[];
+          const m={};
+          base.filter(ehCompraCartao).forEach(f=>{
+            const comp=f.competencia||String(f.dataVencimento||f.date||"").slice(0,7);
+            const k=f.cartaoContaId+"|"+comp;
+            if(!m[k]){const c=(contas||[]).find(x=>x.id===f.cartaoContaId)||{};const fat=faturas.find(x=>x.cartaoContaId===f.cartaoContaId&&x.competencia===comp);
+              m[k]={k,cartaoId:f.cartaoContaId,cartaoNome:c.nome||"Cartão",comp,fat,venc:(fat&&fat.vencimento)||f.dataVencimento||pfVencimentoFatura(c.diaVencimento||10,c.diaFechamento||1,comp),itens:[]};}
+            m[k].itens.push(f);
+          });
+          return Object.values(m).map(g=>{const aberto=g.itens.filter(i=>!i.pago);return{...g,total:g.itens.reduce((a,i)=>a+vef(i),0),aPagar:aberto.reduce((a,i)=>a+vef(i),0),paga:!aberto.length,fechada:!!(g.fat&&g.fat.status!=="Aberta")};}).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)));
+        })();
+        const lista=[...base].filter(f=>!(agrupar&&ehCompraCartao(f))).sort((a,b)=>modoPer==="pago"?(a.dataPagamento||"").localeCompare(b.dataPagamento||""):(a.dataVencimento||"").localeCompare(b.dataVencimento||""));
         return(
         <div>
           <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10,alignItems:"center"}}>
@@ -5052,8 +5181,49 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               <input type="checkbox" checked={mostrarPagos} onChange={e=>setMostrarPagos(e.target.checked)} style={{width:14,height:14,accentColor:C.oliva}}/>
               Incluir já pagos
             </label>}
+            {tab==="pag"&&<label style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:C.cafe,cursor:"pointer",whiteSpace:"nowrap"}}>
+              <input type="checkbox" checked={cartaoSeparado} onChange={e=>setCartaoSeparado(e.target.checked)} style={{width:14,height:14,accentColor:C.oliva}}/>
+              Ver compras do cartão uma a uma
+            </label>}
           </div>
-          {lista.length===0&&<div style={{fontSize:13,color:C.oliva,fontStyle:"italic"}}>{mostrarPagos?"Nada nesse período ✓":"Nada em aberto nesse período ✓"}</div>}
+          {gruposFat.length>0&&<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,overflow:"hidden",marginBottom:12}}>
+            <div style={{padding:"6px 10px",fontSize:9,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,fontWeight:700,background:C.linho}}>💳 Faturas de cartão — um lançamento por fatura</div>
+            {gruposFat.map(g=>{const venc=!g.paga&&g.venc&&g.venc<today;const aberta=fatAberta===g.k;return(
+              <div key={g.k} style={{borderTop:`1px solid ${C.linho}`,borderLeft:`3px solid ${g.paga?C.areia:venc?C.vermelho:C.vermelho}`}}>
+                <div style={{display:"flex",alignItems:"center",gap:10,padding:"9px 10px",flexWrap:"wrap"}}>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <div style={{fontSize:13,fontWeight:700,color:g.paga?C.oliva:C.cafe}}>Fatura {g.cartaoNome} — {pfCompetenciaLabel(g.comp)}</div>
+                    <div style={{fontSize:10,color:C.oliva,marginTop:1}}>{g.itens.length} compra{g.itens.length!==1?"s":""} · {g.paga?"paga":g.fechada?"fechada":"aberta (ainda recebe compras)"}
+                      <button onClick={()=>setFatAberta(aberta?null:g.k)} style={{marginLeft:8,background:"none",border:"none",color:C.dourado,textDecoration:"underline",cursor:"pointer",fontSize:10,padding:0}}>{aberta?"esconder compras":"ver compras"}</button></div>
+                  </div>
+                  <div style={{fontSize:12,color:venc?C.vermelho:C.cafe,fontWeight:venc?700:400,minWidth:84}}>{g.venc?fmtDate(g.venc):"—"}{venc?" ⚠":""}</div>
+                  <div style={{fontSize:13,fontWeight:700,minWidth:96,textAlign:"right"}}>{fmtBRL(g.paga?g.total:g.aPagar)}</div>
+                  {g.paga?<span style={{fontSize:11,fontWeight:700,color:"#2E6B2E",background:"#D4E8D4",borderRadius:12,padding:"4px 10px",minWidth:120,textAlign:"center"}}>✓ Paga{g.itens[0]?.dataPagamento?` · ${fmtDate(g.itens[0].dataPagamento)}`:""}</span>
+                    :<button onClick={()=>{setBaixaFat(g);setBaixaFatData(today);setBaixaFatConta(cpPadrao(contas,"Pessoal")||((contas||[]).find(c=>c.tipo!=="Cartão de crédito")||{}).id||"");}} style={{fontSize:11,fontWeight:700,color:venc?C.vermelho:C.dourado,background:venc?"#FDECEA":"#FBF3E4",border:`1.5px solid ${venc?C.vermelho:C.dourado}`,borderRadius:14,padding:"5px 12px",cursor:"pointer",minWidth:120}}>{venc?"⚠ Vencida — baixar":"💰 Baixar fatura"}</button>}
+                </div>
+                {aberta&&<div style={{padding:"0 10px 8px 22px"}}>
+                  {g.itens.map(i=><div key={i.id} style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:11,color:C.oliva,padding:"2px 0",borderTop:`1px dashed ${C.linho}`}}>
+                    <span style={{flex:1,minWidth:0}}>{fmtDate(i.date)} · {i.desc}{i.pago?" ✓":""}</span>
+                    <span>{fmtBRL(vef(i))}</span>
+                    <button onClick={()=>editarLanc(i)} title="Editar" style={{background:"none",border:"none",cursor:"pointer",fontSize:11}}>✎</button>
+                  </div>)}
+                </div>}
+              </div>);})}
+          </div>}
+          {baixaFat&&<Modal title={`Baixar fatura ${baixaFat.cartaoNome} — ${pfCompetenciaLabel(baixaFat.comp)}`} onClose={()=>setBaixaFat(null)}>
+            <div style={{display:"flex",flexDirection:"column",gap:12}}>
+              <div style={{fontSize:13,color:C.cafe}}>Valor da fatura: <b>{fmtBRL(baixaFat.aPagar)}</b> ({baixaFat.itens.filter(i=>!i.pago).length} compras)</div>
+              <Sel label="Pago com a conta" value={baixaFatConta} onChange={setBaixaFatConta} options={[{v:"",l:"Selecione…"},...(contas||[]).filter(c=>c.tipo!=="Cartão de crédito").map(c=>({v:c.id,l:c.nome}))]}/>
+              <Inp label="Data do pagamento" type="date" value={baixaFatData} onChange={setBaixaFatData}/>
+              {!baixaFat.fechada&&<div style={{fontSize:11,color:C.oliva,background:C.linho,borderRadius:6,padding:"6px 10px"}}>Esta fatura ainda está aberta. Ao baixar, ela é fechada e paga de uma vez.</div>}
+              <div style={{fontSize:11,color:C.oliva}}>Todas as compras da fatura ficam pagas, o saldo da conta escolhida diminui pelo total e o limite do cartão é liberado.</div>
+            </div>
+            <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}>
+              <Btn v="ghost" onClick={()=>setBaixaFat(null)}>Cancelar</Btn>
+              <Btn onClick={()=>{if(!baixaFatConta){alert("Escolha a conta usada para pagar.");return;}pagarFaturaGrupo(baixaFat,baixaFatConta,baixaFatData);setBaixaFat(null);}}>💰 Confirmar pagamento</Btn>
+            </div>
+          </Modal>}
+          {lista.length===0&&gruposFat.length===0&&<div style={{fontSize:13,color:C.oliva,fontStyle:"italic"}}>{mostrarPagos?"Nada nesse período ✓":"Nada em aberto nesse período ✓"}</div>}
           {lista.length>0&&<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,overflow:"hidden"}}>
             {!mob&&<div style={{display:"grid",gridTemplateColumns:COLS,gap:8,padding:"6px 10px",fontSize:9,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,fontWeight:700,background:C.linho}}>
               <div>Descrição</div><div>Vencimento</div><div>Pagamento</div><div style={{textAlign:"right"}}>V. original</div><div style={{textAlign:"right"}}>V. pago</div><div>Status</div><div></div>
@@ -14779,6 +14949,12 @@ const Config = ({config,setConfig,frases,setFrases,banners,setBanners,depoimento
             </div>
             <input ref={logoRef} type="file" accept="image/*" style={{display:"none"}} onChange={async e=>{if(e.target.files[0]){const u=await readFile(e.target.files[0]);setConfig(c=>({...c,logoMarca:u}));}}}/>
           </div>
+          <Divider label="Mensagens de divulgação"/>
+          <div style={{fontSize:11,color:C.oliva,marginBottom:8,lineHeight:1.5}}>Use <b>{"{link}"}</b> onde o link deve entrar. Na mensagem das peças, <b>{"{nome}"}</b> vira o primeiro nome da cliente e <b>{"{pecas}"}</b> a lista das peças escolhidas.</div>
+          <Inp label="Para grupos e stories (botão 💬 Mensagem p/ grupos)" value={config.msgGrupos||MSG_GRUPOS_PADRAO} onChange={v=>setConfig(c=>({...c,msgGrupos:v}))} rows={10}/>
+          <div style={{display:"flex",justifyContent:"flex-end",margin:"4px 0 10px"}}>{config.msgGrupos&&<Btn sm v="ghost" onClick={()=>setConfig(c=>({...c,msgGrupos:""}))}>↺ Voltar ao texto original</Btn>}</div>
+          <Inp label="Ao enviar peças selecionadas (Catálogo → Montar catálogo)" value={config.msgSelecao||MSG_SELECAO_PADRAO} onChange={v=>setConfig(c=>({...c,msgSelecao:v}))} rows={10}/>
+          <div style={{display:"flex",justifyContent:"flex-end",margin:"4px 0 14px"}}>{config.msgSelecao&&<Btn sm v="ghost" onClick={()=>setConfig(c=>({...c,msgSelecao:""}))}>↺ Voltar ao texto original</Btn>}</div>
           <Divider label="Foto da artesã"/>
           <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}>
             <div style={{width:76,height:76,borderRadius:"50%",overflow:"hidden",border:`3px solid ${C.dourado}`,flexShrink:0,background:`linear-gradient(135deg,${C.areia},${C.dourado})`,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",fontSize:30}} onClick={()=>artesaRef.current.click()}>
@@ -15300,10 +15476,9 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const pecasSel=()=>selec.map(id=>products.find(x=>x.id===id)).filter(Boolean);
   const msgSel=()=>{
     const ps=pecasSel();
-    const primeiro=paraCli.trim().split(" ")[0];
-    const linhas=ps.slice(0,8).map(p=>`• ${p.name} — ${preco(p)}${p.type==="pronta"&&disponivel(p)?" · pronta entrega":p.type==="encomenda"?" · sob encomenda":""}`);
-    const mais=ps.length>8?`\n…e mais ${ps.length-8} peça${ps.length-8>1?"s":""} no link`:"";
-    return `Oi${primeiro?`, ${primeiro}`:""}! 💜\n\nSeparei com carinho algumas peças do meu ateliê pensando em você ✨\n\nCada uma é feita à mão, ponto a ponto, com tempo, cuidado e muito amor. São peças únicas: não saem de uma fábrica, saem das minhas mãos 🧶\n\n${linhas.join("\n")}${mais}\n\n👉 Veja as fotos, as cores e todos os detalhes aqui:\n${linkSel()}\n\nAs peças de pronta entrega são poucas e não se repetem — se alguma tocar o seu coração, me chama que eu separo pra você 🤍\n\nSimara Lobui · Tricot Amor & Arte`;
+    const linhas=ps.slice(0,10).map(p=>`🧶 ${p.name} — ${preco(p)}${p.type==="pronta"&&disponivel(p)?" · pronta entrega":p.type==="encomenda"?" · por encomenda":""}`);
+    const mais=ps.length>10?`\n…e mais ${ps.length-10} peça${ps.length-10>1?"s":""} no link`:"";
+    return preencherMsg(config.msgSelecao||MSG_SELECAO_PADRAO,{nome:paraCli.trim().split(" ")[0],pecas:linhas.join("\n")+mais,link:linkSel()});
   };
   // ── imagens para o WhatsApp ──
   const nomeArq=(t)=>String(t||"peca").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").toLowerCase()||"peca";
@@ -15399,29 +15574,30 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const prevDest=()=>setDestIdx(i=>Math.max(0,i-1));
   const nextDest=()=>setDestIdx(i=>Math.min(maxIdx,i+1));
 
-  const ProdCard=({p,grande=false})=>{const marcado=selec.includes(p.id);return(
-    <div onClick={()=>montar?alternarSel(p):setCompraModal(p)} style={{outline:montar&&marcado?`3px solid ${P.roxo}`:"none",outlineOffset:montar&&marcado?2:0,opacity:esgotada(p)&&!montar?0.72:1,cursor:"pointer",background:"#fff",borderRadius:8,overflow:"hidden",boxShadow:"0 2px 12px rgba(35,53,90,0.06)",transition:"transform 0.25s,box-shadow 0.25s",flex:grande?"0 0 280px":"1 1 180px"}}
-      onMouseEnter={e=>{e.currentTarget.style.transform="translateY(-3px)";e.currentTarget.style.boxShadow="0 8px 24px rgba(35,53,90,0.13)";}}
-      onMouseLeave={e=>{e.currentTarget.style.transform="";e.currentTarget.style.boxShadow="0 2px 12px rgba(35,53,90,0.06)";}}>
-      <div style={{width:"100%",paddingBottom:"110%",position:"relative",background:P.lilasClaro,overflow:"hidden"}}>
+  const dispInfo=(p)=>{
+    if(esgotada(p))return{t:"Esgotada",c:"#8A7D72",bg:"#F1ECEC"};
+    if(p.type==="pronta"){const n=Number(p.stock)||0;return n<=2?{t:`Pronta entrega · últim${n>1?"as":"a"} ${n}`,c:"#B0453F",bg:"#FBEDEC"}:{t:"Pronta entrega",c:P.marinho,bg:"#E9ECF4"};}
+    return{t:"Sob encomenda",c:P.roxo,bg:P.lilasClaro};
+  };
+  const ProdCard=({p,grande=false})=>{const marcado=selec.includes(p.id);const d=dispInfo(p);return(
+    <div onClick={()=>montar?alternarSel(p):setCompraModal(p)} style={{outline:montar&&marcado?`3px solid ${P.roxo}`:"none",outlineOffset:montar&&marcado?2:0,opacity:esgotada(p)&&!montar?0.75:1,cursor:"pointer",background:"#fff",borderRadius:18,overflow:"hidden",border:`1px solid ${P.lilasClaro}`,boxShadow:"0 4px 18px rgba(35,53,90,0.07)",transition:"transform 0.25s, box-shadow 0.25s",display:"flex",flexDirection:"column"}}
+      onMouseEnter={e=>{e.currentTarget.style.transform="translateY(-3px)";e.currentTarget.style.boxShadow="0 12px 28px rgba(35,53,90,0.14)";}}
+      onMouseLeave={e=>{e.currentTarget.style.transform="";e.currentTarget.style.boxShadow="0 4px 18px rgba(35,53,90,0.07)";}}>
+      {/* fotografia: protagonista, sem textos por cima */}
+      <div style={{width:"100%",aspectRatio:"4/5",position:"relative",background:P.lilasClaro,overflow:"hidden"}}>
         {p.photos?.[0]
-          ?<img src={p.photos[0]} alt={p.name} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>
+          ?<img src={p.photos[0]} alt={p.name} loading="lazy" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",...capaEstilo(p)}}/>
           :<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:52,background:`linear-gradient(135deg,${P.lilasClaro},${P.lilas})`}}>{p.img||"🧶"}</div>}
         {montar&&<div style={{position:"absolute",top:8,right:8,width:26,height:26,borderRadius:"50%",background:marcado?P.roxo:"rgba(255,255,255,0.92)",border:`2px solid ${marcado?P.roxo:P.lilas}`,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:700,zIndex:2}}>{marcado?"✓":""}</div>}
-        <div style={{position:"absolute",top:8,left:8}}>
-          {esgotada(p)&&<span style={{background:"#8A7D72",color:"#fff",fontSize:8,fontWeight:700,padding:"3px 8px",borderRadius:20,letterSpacing:"1px"}}>ESGOTADA</span>}
-          {p.type==="pronta"&&p.stock<=2&&p.stock>0&&<span style={{background:"#FF6B6B",color:"#fff",fontSize:8,fontWeight:700,padding:"3px 8px",borderRadius:20,letterSpacing:"1px"}}>ÚLTIMA{p.stock>1?"S":""} {p.stock}</span>}
-          {p.type==="pronta"&&p.stock>2&&<span style={{background:P.marinho,color:"#fff",fontSize:8,fontWeight:700,padding:"3px 8px",borderRadius:20,letterSpacing:"1px"}}>PRONTA ENTREGA</span>}
-        </div>
       </div>
-      <div style={{padding:"12px 14px 16px"}}>
-        <div style={{fontSize:9,color:P.roxo,letterSpacing:"2px",textTransform:"uppercase",marginBottom:4,fontWeight:600}}>{p.subcategory||p.category}</div>
-        <div style={{fontSize:14,fontWeight:600,color:P.marinho,marginBottom:8,lineHeight:1.3}}>{p.name}</div>
-        {p.cores?.length>0&&<div style={{display:"flex",gap:3,marginBottom:8}}>{p.cores.slice(0,5).map(c=><div key={c.id} title={c.nome} style={{width:10,height:10,borderRadius:"50%",overflow:"hidden",border:`1.5px solid ${P.lilas}`,background:P.lilas}}>{c.foto&&<img src={c.foto} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>}</div>)}</div>}
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <span style={{fontSize:15,fontFamily:"'Cormorant Garamond',serif",color:P.marinho,fontWeight:700}}>{preco(p)}</span>
-          {!montar&&<button onClick={e=>{e.stopPropagation();setCompraModal(p);}} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:20,padding:"5px 14px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1px"}}>Ver</button>}
+      {/* informações: nome, preço, disponibilidade e botão */}
+      <div style={{padding:"11px 12px 12px",display:"flex",flexDirection:"column",gap:6,background:"#fff"}}>
+        <div style={{fontSize:13,fontWeight:600,color:P.marinho,lineHeight:1.3,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",minHeight:"2.6em"}}>{p.name}</div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+          <span style={{fontSize:17,fontFamily:"'Cormorant Garamond',serif",color:P.roxo,fontWeight:700,whiteSpace:"nowrap"}}>{preco(p)}</span>
+          <span style={{fontSize:9,fontWeight:600,letterSpacing:"0.5px",color:d.c,background:d.bg,borderRadius:12,padding:"3px 8px",whiteSpace:"nowrap"}}>{d.t}</span>
         </div>
+        {!montar&&<button onClick={e=>{e.stopPropagation();setCompraModal(p);}} style={{marginTop:2,width:"100%",background:esgotada(p)?"transparent":P.roxo,color:esgotada(p)?P.marinho:"#fff",border:esgotada(p)?`1.5px solid ${P.lilas}`:"none",borderRadius:22,padding:"8px 10px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"1px"}}>{esgotada(p)?"Ver detalhes":"🛍️ Comprar"}</button>}
       </div>
     </div>
   );};
@@ -15444,6 +15620,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
         @media(max-width:640px){.hero-boutique{min-height:560px;}}
         @media(max-width:640px){.seta-topo{display:none !important;}}
         .so-desktop{display:none;}
+        @media(max-width:640px){.sec-lado{flex:1 1 100% !important;text-align:left !important;}.sec-tit{font-size:clamp(24px,7.5vw,30px) !important;overflow-wrap:break-word;}}
         @media(min-width:1000px){.so-desktop{display:flex;}.so-celular{display:none !important;}}
         @keyframes flutuarL{0%,100%{transform:translateY(-50%) rotate(-1.2deg);}50%{transform:translateY(calc(-50% - 10px)) rotate(-0.4deg);}}
         @keyframes flutuarR{0%,100%{transform:translateY(-50%) rotate(1.2deg);}50%{transform:translateY(calc(-50% - 10px)) rotate(0.4deg);}}
@@ -15628,9 +15805,9 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
       {/* PRONTA ENTREGA */}
       {prontas.length>0&&<div id="sec-pronta" style={{background:P.lilasClaro,padding:"60px 24px"}}>
         <div style={{maxWidth:1100,margin:"0 auto",display:"flex",gap:40,alignItems:"flex-start",flexWrap:"wrap"}}>
-          <div style={{minWidth:160,flex:"0 0 180px"}}>
+          <div className="sec-lado" style={{minWidth:160,flex:"0 0 230px"}}>
             <div style={{fontSize:9,color:P.roxo,letterSpacing:"4px",textTransform:"uppercase",marginBottom:10,fontWeight:500}}>Disponível agora ♡</div>
-            <h2 style={{fontFamily:FONTE_MARCA,letterSpacing:"0.04em",fontSize:32,fontWeight:400,color:P.marinho,lineHeight:1.2,marginBottom:14}}>Pronta<br/>entrega</h2>
+            <h2 className="sec-tit" style={{fontFamily:FONTE_MARCA,letterSpacing:"0.04em",fontSize:30,fontWeight:400,color:P.marinho,lineHeight:1.2,marginBottom:14}}>Pronta<br/>entrega</h2>
             <p style={{fontSize:12,color:P.marinho,opacity:0.7,lineHeight:1.7,marginBottom:24}}>Peças únicas,<br/>prontas para<br/>chegar até você.</p>
             <button onClick={()=>{setFiltCat("Pronta entrega");document.getElementById("sec-galeria")?.scrollIntoView({behavior:"smooth"});}} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>Ver todas</button>
           </div>
@@ -15645,9 +15822,9 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
       {/* SOB ENCOMENDA */}
       {encomendas.length>0&&<div id="sec-encomenda" style={{background:P.branco,padding:"60px 24px"}}>
         <div style={{maxWidth:1100,margin:"0 auto",display:"flex",gap:40,alignItems:"flex-start",flexWrap:"wrap",flexDirection:"row-reverse"}}>
-          <div style={{minWidth:160,flex:"0 0 180px",textAlign:"right"}}>
+          <div className="sec-lado sec-lado-dir" style={{minWidth:160,flex:"0 0 230px",textAlign:"right"}}>
             <div style={{fontSize:9,color:P.roxo,letterSpacing:"4px",textTransform:"uppercase",marginBottom:10,fontWeight:500}}>Feito especialmente ♡</div>
-            <h2 style={{fontFamily:FONTE_MARCA,letterSpacing:"0.04em",fontSize:32,fontWeight:400,color:P.marinho,lineHeight:1.2,marginBottom:14}}>Sob<br/>encomenda</h2>
+            <h2 className="sec-tit" style={{fontFamily:FONTE_MARCA,letterSpacing:"0.04em",fontSize:30,fontWeight:400,color:P.marinho,lineHeight:1.2,marginBottom:14}}>Sob<br/>encomenda</h2>
             <p style={{fontSize:12,color:P.marinho,opacity:0.7,lineHeight:1.7,marginBottom:24}}>Peças feitas com calma,<br/>do seu jeitinho.</p>
             <button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}`)} style={{background:P.marinho,color:"#fff",border:"none",borderRadius:24,padding:"10px 22px",fontSize:10,fontWeight:600,cursor:"pointer",letterSpacing:"1.5px",textTransform:"uppercase"}}>Fazer encomenda</button>
           </div>
@@ -17417,6 +17594,12 @@ function App() {
 
   const allData={metasAnuais,notasDia,jornada,diarioProjetos,consultoria,obras,obrasFotos,projetosContinua,prospeccao,implantacoes,compromissos,orcamentos,products,orders,clients,stockSup,finance,contas,frases,banners,depoimentos,categories,subcategories,projects,metas,config,personalDespesas,personalReceitas,personalCategorias,personalContas,personalFaturas};
 
+  const copyMsgGrupos=()=>{
+    const link=`${window.location.origin}/?loja=1`;
+    const txt=preencherMsg(config.msgGrupos||MSG_GRUPOS_PADRAO,{link,nome:""});
+    const ok=()=>showSavedGlobal("Mensagem copiada! É só colar no grupo ou no story 💜");
+    try{navigator.clipboard.writeText(txt).then(ok).catch(()=>window.prompt("Copie a mensagem:",txt));}catch(e){window.prompt("Copie a mensagem:",txt);}
+  };
   const copyLink=()=>{
     const link=`${window.location.origin}/?loja=1`;
     navigator.clipboard.writeText(link).then(()=>alert(`Link copiado!\n${link}\n\nEnvie esse link para suas clientes.`));
@@ -17474,6 +17657,7 @@ function App() {
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {savedMsg&&<span style={{fontSize:11,color:"#23355A",fontWeight:700,background:"#D8B4CE",padding:"3px 10px",borderRadius:20}}>✓ {savedMsg}</span>}
             <Btn sm v="ghost" onClick={copyLink} style={{fontSize:11}}>🔗 Link da loja</Btn>
+            <Btn sm v="ghost" onClick={copyMsgGrupos} style={{fontSize:11}} title="Copia a mensagem de divulgação com o link da loja, pronta para grupos e stories">💬 Mensagem p/ grupos</Btn>
             <div style={{width:30,height:30,borderRadius:"50%",background:"linear-gradient(135deg,#A563A2,#23355A)",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:12,fontWeight:700,flexShrink:0}}>S</div>
           </div>
         </div>
