@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v173 · 2026-12-07 catalogo-cartao-enquadramento";
+const APP_BUILD = "v175 · 2026-12-07 estoque-por-variacao";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -716,7 +716,7 @@ let _setSemNuvemGlobal = null;
 // Cópia de segurança diária: antes da 1ª gravação do dia de cada lista importante, guarda o
 // que está na nuvem em "atelie_backups" (1 cópia por chave por dia).
 const _backupFeito = {};
-const CHAVES_BACKUP = new Set(["finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
+const CHAVES_BACKUP = new Set(["promocoes","finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
 const _backupNuvem = async (key) => {
   if (!CHAVES_BACKUP.has(key)) return;
   const dia = new Date().toISOString().split("T")[0];
@@ -1260,6 +1260,36 @@ const ProdPhoto = ({photos,emoji,size=120}) => (
 );
 
 // ─── SIZE PICKER ──────────────────────────────────────────────────────────────
+// ─── Estoque por variação (peças de pronta entrega com tamanhos e/ou cores) ───
+// produto.estoqueVar = {"M|Rosa":2,"G|Cru":0}  ("—" quando não tem tamanho ou cor)
+const evChave=(t,c)=>`${t||"—"}|${c||"—"}`;
+const evTem=(p)=>!!p&&p.type==="pronta"&&((p.tamanhos||[]).length>0||(p.cores||[]).length>0);
+const evLinhas=(p)=>(p.tamanhos||[]).length?p.tamanhos:["—"];
+const evColunas=(p)=>(p.cores||[]).length?p.cores.map(c=>c.nome):["—"];
+const evUsa=(p)=>evTem(p)&&p.estoqueVar&&typeof p.estoqueVar==="object"&&Object.keys(p.estoqueVar).length>0;
+const evQtd=(p,t,c)=>Number((p.estoqueVar||{})[evChave(t,c)]||0);
+const evTotal=(p)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(t=>evColunas(p).forEach(c=>{n+=evQtd(p,t,c);}));return n;};
+// quanto tem para uma escolha parcial (só tamanho, só cor ou os dois)
+const evDisp=(p,t,c)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(tt=>evColunas(p).forEach(cc=>{if((!t||tt===t||tt==="—")&&(!c||cc===c||cc==="—"))n+=evQtd(p,tt,cc);}));return n;};
+const TabelaEstoqueVar=({p,onChange,compacta=false})=>{
+  const linhas=evLinhas(p),cols=evColunas(p);
+  const set=(t,c,v)=>onChange({...(p.estoqueVar||{}),[evChave(t,c)]:Math.max(0,Math.round(Number(v)||0))});
+  return(<div style={{overflowX:"auto"}}>
+    <table style={{borderCollapse:"collapse",fontSize:12,color:C.cafe}}>
+      <thead><tr><th style={{padding:"4px 8px"}}></th>{cols.map(c=><th key={c} style={{padding:"4px 8px",fontWeight:700,whiteSpace:"nowrap"}}>{c==="—"?"Qtd":c}</th>)}</tr></thead>
+      <tbody>{linhas.map(t=><tr key={t}>
+        <td style={{padding:"4px 8px",fontWeight:700,whiteSpace:"nowrap"}}>{t==="—"?"Qtd":t}</td>
+        {cols.map(c=>{const q=evQtd(p,t,c);return <td key={c} style={{padding:"3px 4px",textAlign:"center"}}>
+          {compacta?<div style={{display:"flex",alignItems:"center",gap:4,justifyContent:"center"}}>
+            <button type="button" onClick={()=>set(t,c,q-1)} style={{width:22,height:22,borderRadius:"50%",border:`1px solid ${C.areia}`,background:"transparent",cursor:"pointer",fontSize:13,lineHeight:1}}>−</button>
+            <b style={{minWidth:18,color:q>0?C.cafe:C.vermelho}}>{q}</b>
+            <button type="button" onClick={()=>set(t,c,q+1)} style={{width:22,height:22,borderRadius:"50%",border:`1px solid ${C.areia}`,background:"transparent",cursor:"pointer",fontSize:13,lineHeight:1}}>+</button>
+          </div>:<input type="number" min="0" value={q} onChange={e=>set(t,c,e.target.value)} style={{width:54,padding:"5px 6px",border:`1.5px solid ${q>0?C.areia:"#E8C4BF"}`,borderRadius:4,textAlign:"center",fontSize:13,background:"#fff"}}/>}
+        </td>;})}
+      </tr>)}</tbody>
+    </table>
+  </div>);
+};
 const SizePicker = ({sizes=[],onChange}) => {
   const [novo,setNovo]=useState("");
   const add=()=>{if(!novo.trim()||sizes.includes(novo.trim()))return;onChange([...sizes,novo.trim()]);setNovo("");};
@@ -1314,6 +1344,7 @@ const NAV = [
   {k:"dashboard",i:"◈",l:"Início"},
   {k:"site",i:"✦",l:"Catálogo"},
   {k:"products",i:"☽",l:"Produtos"},
+  {k:"promocoes",i:"🏷️",l:"Promoções"},
   {k:"modelos",i:"📖",l:"Biblioteca de Modelos"},
   {k:"orders",i:"◎",l:"Encomendas"},
   {k:"production",i:"⟡",l:"Produção"},
@@ -1359,7 +1390,7 @@ const NAV = [
 const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
-  {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
+  {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.promocoes,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
   {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
   {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
@@ -2431,7 +2462,7 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
         cores: coresComp,
         price:Number(form.price)>0?Number(form.price):precoSug,
         cost:custoFinal,hours:Number(form.hours||0),
-        stock:Number(form.stock||0),buffer:Number(form.buffer||2),
+        stock:evUsa(form)?evTotal(form):Number(form.stock||0),buffer:Number(form.buffer||2),
         margem:Number(form.margem||40)};
       const porNome=(a,b)=>String(a.name||"").localeCompare(String(b.name||""),"pt");
       if(modal==="new") setProducts(prev=>[...prev,{...p,id:uid(),sales:0}].sort(porNome));
@@ -2517,7 +2548,13 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
             <Sel label="Subcategoria" value={form.subcategory} onChange={v=>setForm(f=>({...f,subcategory:v}))} options={SUBS[form.category]||["Geral"]}/>
             <Sel label="Tipo" value={form.type} onChange={v=>setForm(f=>({...f,type:v}))} options={[{v:"encomenda",l:"🧶 Sob encomenda"},{v:"pronta",l:"🟢 Pronta entrega"}]}/>
             {!form.photos?.length&&<Inp label="Emoji" value={form.img} onChange={v=>setForm(f=>({...f,img:v}))}/>}
-            {form.type==="pronta"&&<Inp label="Qtd em estoque" type="number" value={form.stock} onChange={v=>setForm(f=>({...f,stock:v}))}/>}
+            {form.type==="pronta"&&!evTem(form)&&<Inp label="Qtd em estoque" type="number" value={form.stock} onChange={v=>setForm(f=>({...f,stock:v}))}/>}
+            {form.type==="pronta"&&evTem(form)&&<div style={{gridColumn:"1/-1",background:C.linho,borderRadius:8,padding:12}}>
+              <div style={{fontSize:11,fontWeight:700,letterSpacing:"0.8px",textTransform:"uppercase",color:C.oliva,marginBottom:4}}>Quantidade disponível por {(form.tamanhos||[]).length&&(form.cores||[]).length?"tamanho e cor":(form.tamanhos||[]).length?"tamanho":"cor"}</div>
+              <div style={{fontSize:11,color:C.oliva,marginBottom:8}}>Total em estoque: <b style={{color:C.cafe}}>{evTotal({...form,estoqueVar:form.estoqueVar||{}})}</b>{!evUsa(form)&&Number(form.stock)>0?` · antes estava registrado ${form.stock} no total — distribua nas combinações abaixo`:""}</div>
+              <TabelaEstoqueVar p={form} onChange={v=>setForm(f=>({...f,estoqueVar:v}))}/>
+              <div style={{fontSize:10,color:C.oliva,marginTop:6}}>Os tamanhos e cores vêm dos campos “Tamanhos” e “Cores” do cadastro. Combinação com 0 aparece como indisponível na loja.</div>
+            </div>}
             <div style={{gridColumn:"1/-1"}}><Inp label="Descrição" value={form.desc} onChange={v=>setForm(f=>({...f,desc:v}))} rows={2}/></div>
           </div>
 
@@ -3912,7 +3949,13 @@ const StockPronta = ({products,setProducts,modelos=[],stockSup=[],setStockSup}) 
       baixar=window.confirm((falta?"⚠ Faltam materiais:\n\n":"Materiais que serão baixados do estoque:\n\n")+textoMateriais(conf)+(falta?"\n\nDar entrada e baixar mesmo assim? (OK = baixa o que tiver · Cancelar = só soma as peças, sem baixar materiais)":"\n\nOK = dar entrada e baixar materiais · Cancelar = só soma as peças, sem baixar materiais"));
       if(baixar)setStockSup(prev=>aplicarBaixaMateriais(prev,nec,`Entrada de ${n}× ${p.name}`));
     }
-    setProducts(prev=>prev.map(x=>x.id===p.id?{...x,stock:(x.stock||0)+n}:x));
+    if(evUsa(p)){
+      const t=(p.tamanhos||[]).length?window.prompt(`Em qual tamanho entram as ${n} peça(s)? (${p.tamanhos.join(", ")})`,p.tamanhos[0]):"—";
+      if(t===null)return;
+      const c=(p.cores||[]).length?window.prompt(`E em qual cor? (${p.cores.map(x=>x.nome).join(", ")})`,p.cores[0].nome):"—";
+      if(c===null)return;
+      setProducts(prev=>prev.map(x=>{if(x.id!==p.id)return x;const ev={...(x.estoqueVar||{})};const k=evChave(t.trim()||"—",c.trim()||"—");ev[k]=Number(ev[k]||0)+n;return{...x,estoqueVar:ev,stock:evTotal({...x,estoqueVar:ev})};}));
+    }else setProducts(prev=>prev.map(x=>x.id===p.id?{...x,stock:(x.stock||0)+n}:x));
     showSavedGlobal(baixar?"Entrada feita e materiais baixados!":"Entrada feita!");
   };
   return (
@@ -3929,11 +3972,14 @@ const StockPronta = ({products,setProducts,modelos=[],stockSup=[],setStockSup}) 
               <ProdPhoto photos={p.photos} emoji={p.img} size={46}/>
               <div><div style={{fontSize:13,fontWeight:700}}>{p.name}</div><div style={{fontSize:11,color:C.oliva}}>{p.category}</div></div>
             </div>
-            <div style={{display:"flex",alignItems:"center",gap:10,justifyContent:"center"}}>
+            {evUsa(p)?<div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+              <TabelaEstoqueVar compacta p={p} onChange={v=>setProducts(prev=>prev.map(x=>x.id===p.id?{...x,estoqueVar:v,stock:evTotal({...x,estoqueVar:v})}:x))}/>
+              <div style={{fontSize:11,color:C.oliva}}>Total: <b style={{color:C.cafe}}>{evTotal(p)}</b></div>
+            </div>:<div style={{display:"flex",alignItems:"center",gap:10,justifyContent:"center"}}>
               <button onClick={()=>setProducts(prev=>prev.map(x=>x.id===p.id?{...x,stock:Math.max(0,(x.stock||0)-1)}:x))} style={{width:28,height:28,borderRadius:"50%",border:`1.5px solid ${C.areia}`,background:"transparent",fontSize:16,cursor:"pointer"}}>−</button>
               <span style={{fontSize:18,fontWeight:700,width:28,textAlign:"center"}}>{p.stock||0}</span>
               <button onClick={()=>setProducts(prev=>prev.map(x=>x.id===p.id?{...x,stock:(x.stock||0)+1}:x))} style={{width:28,height:28,borderRadius:"50%",border:`1.5px solid ${C.areia}`,background:"transparent",fontSize:16,cursor:"pointer"}}>+</button>
-            </div>
+            </div>}
             <div style={{textAlign:"center",marginTop:8}}><Btn sm v="gold" onClick={()=>darEntrada(p)}>📥 Entrada (baixa materiais)</Btn></div>
           </Card>
         ))}
@@ -15418,7 +15464,7 @@ const FichaPedido = ({order,products,onClose,config}) => {
 };
 
 // ─── SITE PÚBLICO (catálogo para clientes) ────────────────────────────────────
-const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config={},orders=[],setOrders,clients=[],setClients}) => {
+const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config={},orders=[],setOrders,clients=[],setClients,promocoes=[]}) => {
   const [secao,setSecao]=useState("inicio");
   const [compraModal,setCompraModal]=useState(null);
   const [rastrear,setRastrear]=useState(false);
@@ -15597,6 +15643,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <span style={{fontSize:17,fontFamily:"'Cormorant Garamond',serif",color:P.roxo,fontWeight:700,whiteSpace:"nowrap"}}>{preco(p)}</span>
           <span style={{fontSize:9,fontWeight:600,letterSpacing:"0.5px",color:d.c,background:d.bg,borderRadius:12,padding:"3px 8px",whiteSpace:"nowrap"}}>{d.t}</span>
         </div>
+        {(()=>{const pr=promoDoProduto(promocoes,p.id);return pr&&!esgotada(p)?<div style={{fontSize:10,fontWeight:700,color:"#fff",background:P.roxo,borderRadius:8,padding:"4px 8px",textAlign:"center",letterSpacing:"0.3px"}}>🏷️ {pr.pct}% OFF com o cupom {pr.codigo}{pr.ate?` · até ${promoDataCurta(pr.ate)}`:""}</div>:null;})()}
         {!montar&&<button onClick={e=>{e.stopPropagation();setCompraModal(p);}} style={{marginTop:2,width:"100%",background:esgotada(p)?"transparent":P.roxo,color:esgotada(p)?P.marinho:"#fff",border:esgotada(p)?`1.5px solid ${P.lilas}`:"none",borderRadius:22,padding:"8px 10px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"1px"}}>{esgotada(p)?"Ver detalhes":"🛍️ Comprar"}</button>}
       </div>
     </div>
@@ -15670,6 +15717,9 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           </div>
         </div>}
       </div>}
+
+      {/* CUPOM VINDO DO LINK (?cupom=) */}
+      {ehLoja&&promoCupomUrl&&(()=>{const pr=promoPorCodigo(promocoes,promoCupomUrl);return pr&&promoStatus(pr)==="ativa"?<div style={{background:P.roxo,color:"#fff",textAlign:"center",fontSize:12,padding:"9px 14px",letterSpacing:"0.5px"}}>🏷️ Cupom <b>{pr.codigo}</b> ativo: <b>{pr.pct}% OFF</b> em {pr.nome}{pr.ate?` até ${promoDataCurta(pr.ate)}`:""} — já vai aplicado na compra ✨</div>:null;})()}
 
       {/* PEÇAS SEPARADAS PARA A CLIENTE (link com ?sel=) */}
       {curado&&<div style={{background:`radial-gradient(ellipse at 50% 0%,#FFFFFF 0%,${P.lilasClaro} 55%,#EEDDEC 100%)`,padding:"48px 20px 60px",minHeight:"70vh"}}>
@@ -15930,14 +15980,112 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
         </div>
       </div>}
 
-      {compraModal&&<CompraModal produto={compraModal} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} config={config} onClose={()=>setCompraModal(null)}/>}
+      {compraModal&&<CompraModal produto={compraModal} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} config={config} promocoes={promocoes} onClose={()=>setCompraModal(null)}/>}
     </div>
   );
 };
 
 
 // ─── COMPRA PELO CATÁLOGO ─────────────────────────────────────────────────────
-const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={},onClose}) => {
+// ─── PROMOÇÕES / CUPONS ─────────────────────────────────────────────────────────
+// Campanha: {id,nome,codigo,pct,inicio,ate,produtos:[ids],ativa,mostrarNaLoja}
+const promoHoje=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+const promoStatus=(pr)=>{const h=promoHoje();if(!pr)return"";if(pr.ativa===false)return"pausada";if(pr.inicio&&h<pr.inicio)return"agendada";if(pr.ate&&h>pr.ate)return"encerrada";return"ativa";};
+const promoDoProduto=(promocoes,prodId)=>(promocoes||[]).filter(pr=>promoStatus(pr)==="ativa"&&pr.mostrarNaLoja!==false&&(pr.produtos||[]).includes(prodId)).sort((a,b)=>Number(b.pct)-Number(a.pct))[0]||null;
+const promoPorCodigo=(promocoes,codigo)=>{const c=String(codigo||"").trim().toUpperCase();if(!c)return null;return (promocoes||[]).find(pr=>String(pr.codigo||"").toUpperCase()===c)||null;};
+const promoCupomUrl=(()=>{try{return (new URLSearchParams(window.location.search).get("cupom")||"").trim().toUpperCase();}catch(e){return"";}})();
+const promoDataCurta=(d)=>d?`${d.slice(8,10)}/${d.slice(5,7)}`:"";
+
+const Promocoes=({promocoes=[],setPromocoes,products=[],categories=[]})=>{
+  const vazio={nome:"",codigo:"",pct:10,inicio:"",ate:"",produtos:[],ativa:true,mostrarNaLoja:true};
+  const [form,setForm]=useState(null);
+  const [busca,setBusca]=useState("");
+  const COR={ativa:{bg:"#D4E8D4",c:"#2E6B2E",t:"Ativa"},agendada:{bg:"#E9ECF4",c:"#23355A",t:"Agendada"},pausada:{bg:"#F1ECEC",c:"#8A7D72",t:"Pausada"},encerrada:{bg:"#F6E7E5",c:"#B0453F",t:"Encerrada"}};
+  const precoP=(p)=>Number(p.price)||Number(p.valorPorTamanho?.[0]?.preco)||0;
+  const salvar=()=>{
+    const f={...form,nome:String(form.nome||"").trim(),codigo:String(form.codigo||"").trim().toUpperCase().replace(/\s+/g,""),pct:Number(form.pct)};
+    if(!f.nome){alert("Dê um nome para a campanha.");return;}
+    if(!f.codigo){alert("Crie um código para o cupom (ex.: MESA).");return;}
+    if(!(f.pct>0&&f.pct<=90)){alert("O desconto deve ser entre 1% e 90%.");return;}
+    if(!f.ate){alert("Informe até quando a promoção vale.");return;}
+    if(!f.produtos.length){alert("Selecione pelo menos uma peça.");return;}
+    const conflito=promocoes.find(x=>x.id!==f.id&&String(x.codigo).toUpperCase()===f.codigo&&promoStatus(x)!=="encerrada");
+    if(conflito){alert(`O código ${f.codigo} já está em uso na campanha "${conflito.nome}".`);return;}
+    if(f.id)setPromocoes(prev=>prev.map(x=>x.id===f.id?f:x));else setPromocoes(prev=>[{...f,id:uid(),criadaEm:promoHoje()},...prev]);
+    setForm(null);showSavedGlobal("Campanha salva!");
+  };
+  const msgCampanha=(pr)=>{
+    const ps=(pr.produtos||[]).map(id=>products.find(x=>x.id===id)).filter(Boolean);
+    const linhas=ps.slice(0,8).map(p=>{const v=precoP(p);return `🧶 ${p.name} — de ${fmtBRL(v)} por ${fmtBRL(v*(1-pr.pct/100))}`;});
+    const mais=ps.length>8?`\n…e mais ${ps.length-8} peça${ps.length-8>1?"s":""} no link`:"";
+    return `🏷️ ${pr.nome} com ${pr.pct}% de desconto${pr.ate?` até ${promoDataCurta(pr.ate)}`:""}! 💜\n\nPeças feitas à mão, com carinho, cuidado e atenção aos detalhes — agora com um preço especial.\n\n${linhas.join("\n")}${mais}\n\n✨ Use o cupom *${pr.codigo}* na hora de finalizar a compra.\n\n🛍️ ${window.location.origin}/?loja=1&cupom=${encodeURIComponent(pr.codigo)}\n\n🧶 Simara Lobui | Tricot Amor & Arte`;
+  };
+  const copiar=(pr)=>{const t=msgCampanha(pr);try{navigator.clipboard.writeText(t).then(()=>showSavedGlobal("Divulgação copiada! 💜")).catch(()=>window.prompt("Copie:",t));}catch(e){window.prompt("Copie:",t);}};
+  const lista=[...promocoes].sort((a,b)=>{const o={ativa:0,agendada:1,pausada:2,encerrada:3};return (o[promoStatus(a)]-o[promoStatus(b)])||String(b.ate||"").localeCompare(String(a.ate||""));});
+  const visiveis=products.filter(p=>!busca||String(p.name||"").toLowerCase().includes(busca.toLowerCase()));
+  const cats=[...new Set(products.map(p=>p.category).filter(Boolean))];
+  return(<div className="fade" style={{padding:24,maxWidth:980}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:14}}>
+      <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:15,fontStyle:"italic",color:C.oliva}}>Crie campanhas com cupom de desconto para as suas peças ✦</p>
+      <Btn onClick={()=>{setBusca("");setForm({...vazio});}}>+ Nova campanha</Btn>
+    </div>
+    {lista.length===0&&<div style={{textAlign:"center",padding:30,color:C.oliva,fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:15}}>Nenhuma campanha ainda. Que tal criar a primeira? 🏷️</div>}
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      {lista.map(pr=>{const st=promoStatus(pr);const cor=COR[st];const n=(pr.produtos||[]).filter(id=>products.some(x=>x.id===id)).length;return(
+        <Card key={pr.id} style={{padding:14,opacity:st==="encerrada"?0.7:1}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"flex-start"}}>
+            <div style={{flex:"1 1 240px"}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                <span style={{fontSize:15,fontWeight:700,color:C.cafe}}>{pr.nome}</span>
+                <span style={{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:10,background:cor.bg,color:cor.c}}>{cor.t}</span>
+              </div>
+              <div style={{fontSize:12,color:C.oliva,marginTop:4}}>
+                <b style={{color:C.cafe,fontSize:14}}>{pr.pct}% OFF</b> · cupom <b style={{fontFamily:"monospace",background:C.linho,padding:"1px 6px",borderRadius:4,color:C.cafe}}>{pr.codigo}</b> · {pr.inicio?`de ${fmtDate(pr.inicio)} `:""}até {fmtDate(pr.ate)} · {n} peça{n!==1?"s":""}{pr.mostrarNaLoja===false?" · não aparece na loja":""}
+              </div>
+            </div>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              <Btn sm v="ghost" onClick={()=>copiar(pr)}>📋 Copiar divulgação</Btn>
+              {st!=="encerrada"&&<Btn sm v="ghost" onClick={()=>setPromocoes(prev=>prev.map(x=>x.id===pr.id?{...x,ativa:x.ativa===false}:x))}>{pr.ativa===false?"▶ Reativar":"⏸ Pausar"}</Btn>}
+              <Btn sm v="ghost" onClick={()=>{setBusca("");setForm({...vazio,...pr});}}>✎</Btn>
+              <Btn sm v="danger" onClick={()=>{if(window.confirm(`Excluir a campanha "${pr.nome}"? Os pedidos já feitos com o cupom não mudam.`))setPromocoes(prev=>prev.filter(x=>x.id!==pr.id));}}>✕</Btn>
+            </div>
+          </div>
+        </Card>);})}
+    </div>
+    {form&&<Modal title={form.id?"Editar campanha":"Nova campanha"} onClose={()=>setForm(null)} wide>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <div style={{gridColumn:"1/-1"}}><Inp label="Nome da campanha" value={form.nome} onChange={v=>setForm(f=>({...f,nome:v}))} placeholder="Ex.: Kit Sousplat"/></div>
+        <Inp label="Código do cupom" value={form.codigo} onChange={v=>setForm(f=>({...f,codigo:v.toUpperCase().replace(/\s+/g,"")}))} placeholder="Ex.: MESA"/>
+        <Inp label="Desconto (%)" type="number" value={form.pct} onChange={v=>setForm(f=>({...f,pct:v}))}/>
+        <Inp label="Começa em (opcional)" type="date" value={form.inicio} onChange={v=>setForm(f=>({...f,inicio:v}))}/>
+        <Inp label="Válida até" type="date" value={form.ate} onChange={v=>setForm(f=>({...f,ate:v}))}/>
+        <label style={{gridColumn:"1/-1",display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}><input type="checkbox" checked={form.mostrarNaLoja!==false} onChange={e=>setForm(f=>({...f,mostrarNaLoja:e.target.checked}))} style={{width:16,height:16,accentColor:C.oliva}}/>Mostrar o selo da promoção nas peças da loja <span style={{fontSize:11,color:C.oliva}}>(desmarcado = cupom “secreto”, só quem tem o código sabe)</span></label>
+      </div>
+      <div style={{marginTop:14,borderTop:`1px solid ${C.areia}`,paddingTop:12}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:8}}>
+          <b style={{fontSize:13,color:C.cafe}}>Peças da campanha · {form.produtos.length} selecionada{form.produtos.length!==1?"s":""}</b>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {cats.map(c=><button key={c} type="button" onClick={()=>setForm(f=>({...f,produtos:[...new Set([...f.produtos,...products.filter(p=>p.category===c).map(p=>p.id)])]}))} style={{fontSize:10,padding:"3px 10px",borderRadius:12,border:`1px solid ${C.areia}`,background:"transparent",color:C.cafe,cursor:"pointer"}}>+ {c}</button>)}
+            {form.produtos.length>0&&<button type="button" onClick={()=>setForm(f=>({...f,produtos:[]}))} style={{fontSize:10,padding:"3px 10px",borderRadius:12,border:`1px solid ${C.areia}`,background:"transparent",color:C.vermelho,cursor:"pointer"}}>Limpar</button>}
+          </div>
+        </div>
+        <Inp value={busca} onChange={setBusca} placeholder="Buscar peça pelo nome…"/>
+        <div style={{maxHeight:300,overflowY:"auto",marginTop:8,display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(220px,1fr))",gap:6}}>
+          {visiveis.map(p=>{const on=form.produtos.includes(p.id);const v=precoP(p);return(
+            <label key={p.id} style={{display:"flex",alignItems:"center",gap:8,padding:6,borderRadius:8,border:`1.5px solid ${on?C.cafe:C.areia}`,background:on?C.linho:"#fff",cursor:"pointer"}}>
+              <input type="checkbox" checked={on} onChange={()=>setForm(f=>({...f,produtos:on?f.produtos.filter(x=>x!==p.id):[...f.produtos,p.id]}))} style={{accentColor:C.oliva}}/>
+              <div style={{width:38,height:38,borderRadius:6,overflow:"hidden",background:C.linho,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>{p.photos?.[0]?<img src={p.photos[0]} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🧶"}</div>
+              <div style={{minWidth:0}}><div style={{fontSize:12,fontWeight:600,color:C.cafe,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}</div>
+                <div style={{fontSize:10,color:C.oliva}}>{fmtBRL(v)}{Number(form.pct)>0?<> → <b style={{color:"#2E6B2E"}}>{fmtBRL(v*(1-Number(form.pct)/100))}</b></>:null}</div></div>
+            </label>);})}
+        </div>
+      </div>
+      <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setForm(null)}>Cancelar</Btn><Btn onClick={salvar}>Salvar campanha</Btn></div>
+    </Modal>}
+  </div>);
+};
+
+const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={},onClose,promocoes=[]}) => {
   const [step,setStep]=useState("opcoes");
   const [sel,setSel]=useState({tamanho:"",cor:""});
   const [dados,setDados]=useState({nome:"",phone:"",endereco:"",cep:"",nascimento:"",origem:"Instagram"});
@@ -15951,7 +16099,12 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
     return produto.price||0;
   })();
   const taxa=0.0499;
-  const totalSemTaxa=preco+(entrega.frete||0);
+  const [cupom,setCupom]=useState(promoCupomUrl||"");
+  const promoCupom=promoPorCodigo(promocoes,cupom);
+  const cupomOk=!!(promoCupom&&promoStatus(promoCupom)==="ativa"&&(promoCupom.produtos||[]).includes(produto.id));
+  const cupomMsg=!String(cupom||"").trim()?"":!promoCupom?"Cupom não encontrado.":promoStatus(promoCupom)==="encerrada"?"Este cupom já expirou.":promoStatus(promoCupom)!=="ativa"?"Este cupom ainda não está valendo.":!cupomOk?"Este cupom não vale para esta peça.":`✓ ${promoCupom.pct}% de desconto aplicado (${promoCupom.nome})`;
+  const descontoValor=cupomOk?Math.round(preco*Number(promoCupom.pct))/100:0;
+  const totalSemTaxa=preco-descontoValor+(entrega.frete||0);
   const totalComTaxa=pag.tipo==="Cartao"?totalSemTaxa*(1+taxa):totalSemTaxa;
   const total=totalComTaxa;
 
@@ -15989,12 +16142,12 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
     const id=proximoIdPedido(orders);
     // mesma regra do pedido manual: a previsão considera o que já está na fila
     const del=calcProximaEntrega(orders||[],produto,config).novaEntrega;
-    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:0,dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
+    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:descontoValor,cupom:cupomOk?promoCupom.codigo:"",dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
     if(setOrders)setOrders(prev=>reorderQ([...(prev||[]),novo]));
     if(dados.nome&&setClients&&!(clients||[]).find(c=>c.name===dados.nome)){
       setClients(prev=>[...(prev||[]),{id:uid(),name:dados.nome,phone:dados.phone,email:"",city:"",orders:1,total,vip:false,joined:today,origem:"Divulgação",segmento:"Artesanato"}]);
     }
-    const msg=`🤎 *Novo pedido pelo catálogo!*\n\nPedido: ${id}\nCliente: ${dados.nome}\nWhatsApp: ${dados.phone}\nProduto: ${produto.name}\nCor: ${sel.cor||"—"} · Tamanho: ${sel.tamanho||"—"}\nEndereço: ${dados.endereco}\nPagamento: ${novo.payment}\nProduto: ${fmtBRL(preco)}\nFrete: ${fmtBRL(entrega.frete)}\nTotal: ${fmtBRL(total)}\nEntrega: ${entrega.prazo}\nFila: ${pos}ª · Previsão: ${fmtDate(del)}\n\n${BRAND}`;
+    const msg=`🤎 *Novo pedido pelo catálogo!*\n\nPedido: ${id}\nCliente: ${dados.nome}\nWhatsApp: ${dados.phone}\nProduto: ${produto.name}${descontoValor>0?`\nCupom: ${promoCupom.codigo} (− ${fmtBRL(descontoValor)})`:""}\nCor: ${sel.cor||"—"} · Tamanho: ${sel.tamanho||"—"}\nEndereço: ${dados.endereco}\nPagamento: ${novo.payment}\nProduto: ${fmtBRL(preco)}\nFrete: ${fmtBRL(entrega.frete)}\nTotal: ${fmtBRL(total)}\nEntrega: ${entrega.prazo}\nFila: ${pos}ª · Previsão: ${fmtDate(del)}\n\n${BRAND}`;
     waAbrirUrl(`https://wa.me/${config.whatsapp}?text=${waMsg(msg)}`);
     setDone(novo);setStep("done");
   };
@@ -16015,20 +16168,22 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
             <div style={{fontSize:18,fontFamily:"'Playfair Display',serif",color:C.dourado,fontWeight:700,marginBottom:12}}>{fmtBRL(preco)}</div>
             {produto.tamanhos?.length>0&&<><Divider label="Tamanho"/>
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
-                {produto.tamanhos.map(t=>{const vt=produto.valorPorTamanho?.find(v=>v.tamanho===t);return(
-                  <button key={t} onClick={()=>setSel(s=>({...s,tamanho:t}))} style={{padding:"8px 14px",borderRadius:4,border:`2px solid ${sel.tamanho===t?C.cafe:C.areia}`,background:sel.tamanho===t?C.cafe:"transparent",color:sel.tamanho===t?"#fff":C.cafe,fontSize:13,fontWeight:700,cursor:"pointer"}}>{t}{vt?` — ${fmtBRL(vt.preco)}`:""}</button>
+                {produto.tamanhos.map(t=>{const vt=produto.valorPorTamanho?.find(v=>v.tamanho===t);const semT=evUsa(produto)&&evDisp(produto,t,sel.cor)<=0;return(
+                  <button key={t} disabled={semT} title={semT?"Sem estoque":""} onClick={()=>setSel(s=>({...s,tamanho:t}))} style={{opacity:semT?0.4:1,textDecoration:semT?"line-through":"none",cursor:semT?"not-allowed":"pointer",padding:"8px 14px",borderRadius:4,border:`2px solid ${sel.tamanho===t?C.cafe:C.areia}`,background:sel.tamanho===t?C.cafe:"transparent",color:sel.tamanho===t?"#fff":C.cafe,fontSize:13,fontWeight:700,cursor:"pointer"}}>{t}{vt?` — ${fmtBRL(vt.preco)}`:""}</button>
                 );})}
               </div>
             </>}
             {produto.cores?.length>0&&<><Divider label="Cor"/>
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:14}}>
-                {produto.cores.map(c=><div key={c.id} onClick={()=>setSel(s=>({...s,cor:c.nome}))} style={{display:"flex",alignItems:"center",gap:7,padding:"6px 12px",borderRadius:6,border:`2px solid ${sel.cor===c.nome?C.cafe:C.areia}`,background:sel.cor===c.nome?C.linho:"transparent",cursor:"pointer"}}>
+                {produto.cores.map(c=>{const semC=evUsa(produto)&&evDisp(produto,sel.tamanho,c.nome)<=0;return <div key={c.id} title={semC?"Sem estoque":""} onClick={()=>{if(!semC)setSel(s=>({...s,cor:c.nome}));}} style={{opacity:semC?0.4:1,textDecoration:semC?"line-through":"none",cursor:semC?"not-allowed":"pointer",display:"flex",alignItems:"center",gap:7,padding:"6px 12px",borderRadius:6,border:`2px solid ${sel.cor===c.nome?C.cafe:C.areia}`,background:sel.cor===c.nome?C.linho:"transparent",cursor:"pointer"}}>
                   {c.foto&&<div style={{width:26,height:26,borderRadius:"50%",overflow:"hidden",flexShrink:0}}><img src={c.foto} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/></div>}
                   <span style={{fontSize:12,fontWeight:sel.cor===c.nome?700:400,color:C.cafe}}>{c.nome}</span>
-                </div>)}
+                </div>;})}
               </div>
             </>}
-            <Btn full onClick={()=>setStep("dados")} disabled={produto.tamanhos?.length>0&&!sel.tamanho}>Continuar →</Btn>
+            {evUsa(produto)&&(()=>{const precisaT=(produto.tamanhos||[]).length>0,precisaC=(produto.cores||[]).length>0;const escolheu=(!precisaT||sel.tamanho)&&(!precisaC||sel.cor);const n=evDisp(produto,sel.tamanho,sel.cor);
+              return <div style={{fontSize:12,marginBottom:10,fontWeight:600,color:n>0?"#2E6B2E":C.vermelho}}>{escolheu?(n>0?`✓ ${n} disponível${n>1?"is":""} à pronta entrega`:"Esta combinação está sem estoque — escolha outra ou fale comigo para encomendar"):`Escolha ${precisaT&&!sel.tamanho?"o tamanho":""}${precisaT&&!sel.tamanho&&precisaC&&!sel.cor?" e ":""}${precisaC&&!sel.cor?"a cor":""} para ver a disponibilidade`}</div>;})()}
+            <Btn full onClick={()=>setStep("dados")} disabled={(produto.tamanhos?.length>0&&!sel.tamanho)||(evUsa(produto)&&(((produto.cores||[]).length>0&&!sel.cor)||evDisp(produto,sel.tamanho,sel.cor)<=0))}>Continuar →</Btn>
           </>}
 
           {step==="dados"&&<>
@@ -16097,7 +16252,14 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
               {entrega.prazo&&<div style={{marginTop:6,fontSize:12,color:C.cafe}}>✓ {entrega.prazo} — <b>{fmtBRL(entrega.frete)}</b></div>}
             </div>}
             <div style={{background:C.linho,borderRadius:6,padding:"12px",marginBottom:12}}>
+              <div style={{marginBottom:10}}>
+                <div style={{display:"flex",gap:6}}>
+                  <input value={cupom} onChange={e=>setCupom(e.target.value.toUpperCase().replace(/\s+/g,""))} placeholder="Tem cupom de desconto?" style={{flex:1,padding:"8px 10px",border:`1.5px solid ${cupomOk?"#2E6B2E":C.areia}`,borderRadius:6,fontSize:13,textTransform:"uppercase",letterSpacing:"1px"}}/>
+                </div>
+                {cupomMsg&&<div style={{fontSize:11,marginTop:4,fontWeight:600,color:cupomOk?"#2E6B2E":C.vermelho}}>{cupomMsg}</div>}
+              </div>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}><span style={{color:C.oliva}}>Produto</span><span>{fmtBRL(preco)}</span></div>
+              {descontoValor>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3,color:"#2E6B2E",fontWeight:600}}><span>Desconto ({promoCupom.codigo} · {promoCupom.pct}%)</span><span>− {fmtBRL(descontoValor)}</span></div>}
               <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}><span style={{color:C.oliva}}>Frete</span><span>{fmtBRL(entrega.frete||0)}</span></div>
               {pag.tipo==="Cartao"&&<div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}><span style={{color:C.oliva}}>Taxa cartão (4,99%)</span><span>{fmtBRL(totalSemTaxa*taxa)}</span></div>}
               <div style={{display:"flex",justifyContent:"space-between",fontSize:15,fontWeight:700,paddingTop:6,borderTop:`1px solid ${C.areia}`}}><span>Total</span><span style={{color:C.dourado}}>{fmtBRL(total)}</span></div>
@@ -17453,6 +17615,7 @@ function App() {
   const [contas,    setContas    ]=useStorage("contas",      INIT.contas);
   const [frases,    setFrases    ]=useStorage("frases",      INIT.frases);
   const [banners,   setBanners   ]=useStorage("banners",     INIT.banners);
+  const [promocoes, setPromocoes ]=useStorage("promocoes",   []);
   const [depoimentos,setDepoimentos]=useStorage("depoimentos",INIT.depoimentos);
   const [categories,setCategories]=useStorage("categories",  INIT.categories);
   const [subcategories,setSubcategories]=useStorage("subcategories", INIT.subcategories);
@@ -17625,7 +17788,7 @@ function App() {
 
   // Modo loja: só mostra o catálogo público
   if(isLoja){
-    return <div><GS/><SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/></div>;
+    return <div><GS/><SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/></div>;
   }
 
   return (
@@ -17671,7 +17834,8 @@ function App() {
         {/* CONTEÚDO */}
         <div style={{flex:1,overflowY:"auto"}}>
           {view==="dashboard"   &&<Dashboard jornada={jornada} notasDia={notasDia} setNotasDia={setNotasDia} orders={orders} finance={finance} stockSup={stockSup} frases={frases} clients={clients} config={config} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} cartas={cartas} volumes={volumes} setCartas={setCartas} setFrases={setFrases} setView={setView} focoDia={focoDia} setFocoDia={setFocoDia}/>}
-          {view==="site"        &&<SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
+          {view==="promocoes"   &&<Promocoes promocoes={promocoes} setPromocoes={setPromocoes} products={products} categories={categories}/>}
+          {view==="site"        &&<SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/>}
           {view==="products"    &&<Products products={products} setProducts={setProducts} categories={categories} subcategories={subcategories} config={config} stockSup={stockSup} modelos={modelos}/>}
           {view==="modelos"     &&<BibliotecaModelos modelos={modelos} setModelos={setModelos} products={products} setProducts={setProducts} stockSup={stockSup} config={config}/>}
           {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
