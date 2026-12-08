@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v176 · 2026-12-07 baixa-automatica-estoque";
+const APP_BUILD = "v178 · 2026-12-08 painel-artesanato";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1271,6 +1271,25 @@ const evQtd=(p,t,c)=>Number((p.estoqueVar||{})[evChave(t,c)]||0);
 const evTotal=(p)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(t=>evColunas(p).forEach(c=>{n+=evQtd(p,t,c);}));return n;};
 // quanto tem para uma escolha parcial (só tamanho, só cor ou os dois)
 const evDisp=(p,t,c)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(tt=>evColunas(p).forEach(cc=>{if((!t||tt===t||tt==="—")&&(!c||cc===c||cc==="—"))n+=evQtd(p,tt,cc);}));return n;};
+// ─── PEÇAS PARADAS ────────────────────────────────────────────────────────────
+// "Pronta desde" (mês/ano) diz há quanto tempo a peça espera um dono.
+const PARADA_DIAS=90;
+const mesHoje=()=>today.slice(0,7);
+const diasParada=(p)=>{
+  if(!p||p.type!=="pronta"||!(Number(p.stock)>0)||!p.prontaDesde)return null;
+  const d=new Date(String(p.prontaDesde).slice(0,7)+"-01T12:00:00");
+  return isNaN(d)?null:Math.max(0,Math.floor((Date.now()-d.getTime())/86400000));
+};
+const tempoParadaTxt=(dias)=>{
+  if(dias==null)return "";
+  const m=Math.floor(dias/30.44);
+  if(m<1)return `${dias} dia${dias===1?"":"s"}`;
+  const a=Math.floor(m/12),r=m%12;
+  if(!a)return `${m} ${m>1?"meses":"mês"}`;
+  return `${a} ano${a>1?"s":""}${r?` e ${r} ${r>1?"meses":"mês"}`:""}`;
+};
+const mesAnoTxt=(ym)=>{if(!ym)return "";const [y,m]=String(ym).split("-");return `${m}/${y}`;};
+
 // ─── BAIXA AUTOMÁTICA DE ESTOQUE (peças prontas) ─────────────────────────────
 // Ao registrar um pedido, o que é peça pronta sai do estoque (inclusive na
 // combinação tamanho/cor). O pedido guarda em "estoqueBaixa" exatamente o que saiu,
@@ -1397,6 +1416,7 @@ const NAV = [
   {k:"dashboard",i:"◈",l:"Início"},
   {k:"site",i:"✦",l:"Catálogo"},
   {k:"products",i:"☽",l:"Produtos"},
+  {k:"painelArt",i:"📊",l:"Painel"},
   {k:"promocoes",i:"🏷️",l:"Promoções"},
   {k:"modelos",i:"📖",l:"Biblioteca de Modelos"},
   {k:"orders",i:"◎",l:"Encomendas"},
@@ -1443,7 +1463,7 @@ const NAV = [
 const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
-  {label:"Artesanato",items:[NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.promocoes,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
+  {label:"Artesanato",items:[NAV_BY_KEY.painelArt,NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.promocoes,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
   {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
   {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
@@ -2517,6 +2537,12 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
         cost:custoFinal,hours:Number(form.hours||0),
         stock:evUsa(form)?evTotal(form):Number(form.stock||0),buffer:Number(form.buffer||2),
         margem:Number(form.margem||40)};
+      // peça pronta que acabou de ganhar estoque (nova, ou voltou depois de esgotar) começa a contar hoje
+      if(p.type==="pronta"&&Number(p.stock)>0){
+        const orig=modal==="new"?null:products.find(x=>x.id===p.id);
+        const mexeuNaData=orig&&(orig.prontaDesde||"")!==(form.prontaDesde||"");
+        if((!orig&&!p.prontaDesde)||(orig&&!mexeuNaData&&Number(orig.stock||0)<=0))p.prontaDesde=mesHoje();
+      }
       const porNome=(a,b)=>String(a.name||"").localeCompare(String(b.name||""),"pt");
       if(modal==="new") setProducts(prev=>[...prev,{...p,id:uid(),sales:0}].sort(porNome));
       else setProducts(prev=>prev.map(x=>x.id===p.id?p:x).sort(porNome));
@@ -2602,11 +2628,16 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
             <Sel label="Tipo" value={form.type} onChange={v=>setForm(f=>({...f,type:v}))} options={[{v:"encomenda",l:"🧶 Sob encomenda"},{v:"pronta",l:"🟢 Pronta entrega"}]}/>
             {!form.photos?.length&&<Inp label="Emoji" value={form.img} onChange={v=>setForm(f=>({...f,img:v}))}/>}
             {form.type==="pronta"&&!evTem(form)&&<Inp label="Qtd em estoque" type="number" value={form.stock} onChange={v=>setForm(f=>({...f,stock:v}))}/>}
+            {form.type==="pronta"&&<Inp label="Custo da peça (R$) — material" type="number" value={form.cost} onChange={v=>setForm(f=>({...f,cost:v}))}/>}
             {form.type==="pronta"&&evTem(form)&&<div style={{gridColumn:"1/-1",background:C.linho,borderRadius:8,padding:12}}>
               <div style={{fontSize:11,fontWeight:700,letterSpacing:"0.8px",textTransform:"uppercase",color:C.oliva,marginBottom:4}}>Quantidade disponível por {(form.tamanhos||[]).length&&(form.cores||[]).length?"tamanho e cor":(form.tamanhos||[]).length?"tamanho":"cor"}</div>
               <div style={{fontSize:11,color:C.oliva,marginBottom:8}}>Total em estoque: <b style={{color:C.cafe}}>{evTotal({...form,estoqueVar:form.estoqueVar||{}})}</b>{!evUsa(form)&&Number(form.stock)>0?` · antes estava registrado ${form.stock} no total — distribua nas combinações abaixo`:""}</div>
               <TabelaEstoqueVar p={form} onChange={v=>setForm(f=>({...f,estoqueVar:v}))}/>
               <div style={{fontSize:10,color:C.oliva,marginTop:6}}>Os tamanhos e cores vêm dos campos “Tamanhos” e “Cores” do cadastro. Combinação com 0 aparece como indisponível na loja.</div>
+            </div>}
+            {form.type==="pronta"&&<div>
+              <Inp label="Pronta desde (mês/ano)" type="month" value={form.prontaDesde||""} onChange={v=>setForm(f=>({...f,prontaDesde:v}))}/>
+              {(()=>{const d=diasParada({...form,stock:evUsa(form)?evTotal(form):form.stock});return d!=null&&<div style={{fontSize:11,marginTop:4,fontWeight:600,color:d>=PARADA_DIAS?C.vermelho:C.oliva}}>{d>=PARADA_DIAS?"⏳ Parada há ":"Pronta há "}{tempoParadaTxt(d)}</div>;})()}
             </div>}
             <div style={{gridColumn:"1/-1"}}><Inp label="Descrição" value={form.desc} onChange={v=>setForm(f=>({...f,desc:v}))} rows={2}/></div>
           </div>
@@ -3123,7 +3154,14 @@ const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],se
     setForm({...EF,position:pos,id:proximoIdPedido(orders)});
     setModal("new");
   };
-  const openEdit=o=>{setForm({...EF,...o,parcelas:o.parcelas||[],desconto:o.desconto||0,tipoDesc:o.tipoDesc||"valor"});setModal("edit");};
+  // Pedido da loja (ou antigo) não tem lista de itens: monta a partir da peça do pedido.
+  // O valor da loja já vem com cupom, frete e taxa aplicados, então entra como preço final
+  // (sem descontar o cupom de novo).
+  const openEdit=o=>{
+    const semItens=!(o.itens&&o.itens.length&&o.itens.some(i=>i&&i.product));
+    const ext=semItens?{itens:[{product:o.product||"",productId:o.productId,color:o.color&&o.color!=="—"?o.color:"",size:o.size&&o.size!=="—"?o.size:"",qty:o.qty||1,price:Number(o.precoFinal||o.price||0)/(o.qty||1)}],desconto:0,taxaEnvio:0}:{};
+    setForm({...EF,...o,parcelas:o.parcelas||[],desconto:o.desconto||0,tipoDesc:o.tipoDesc||"valor",...ext});setModal("edit");
+  };
 
   const gerarLancamentos=(o,newId,itens,pF,prodDesc)=>{
     const cat=products.find(p=>p.name===itens[0]?.product)?.category||"Moda";
@@ -4016,8 +4054,78 @@ const StockSup = ({stockSup,setStockSup}) => {
   );
 };
 
+// Lista rápida: todas as peças prontas com estoque, para preencher de uma vez
+// desde quando estão prontas e quanto custaram.
+const ParadasRapido = ({products,setProducts,onClose}) => {
+  const lista=products.filter(p=>p&&p.type==="pronta"&&Number(p.stock)>0);
+  const [ed,setEd]=useState(()=>Object.fromEntries(lista.map(p=>[p.id,{prontaDesde:p.prontaDesde||"",cost:p.cost||"",price:p.price||""}])));
+  const [ordem,setOrdem]=useState("parada");
+  const E=(id,k,v)=>setEd(prev=>({...prev,[id]:{...prev[id],[k]:v}}));
+  const linhas=lista.map(p=>{const e=ed[p.id]||{};const d=diasParada({...p,prontaDesde:e.prontaDesde});return{p,e,d};})
+    .sort((a,b)=>ordem==="nome"?String(a.p.name).localeCompare(String(b.p.name),"pt"):((a.d==null?1e9:a.d)<(b.d==null?1e9:b.d)?1:-1));
+  const semData=linhas.filter(l=>!l.e.prontaDesde).length;
+  const paradas=linhas.filter(l=>l.d!=null&&l.d>=PARADA_DIAS);
+  const pecasParadas=paradas.reduce((a,l)=>a+Number(l.p.stock||0),0);
+  const valorParado=paradas.reduce((a,l)=>a+Number(l.e.price||l.p.price||0)*Number(l.p.stock||0),0);
+  const salvar=()=>{
+    let n=0;
+    setProducts(prev=>prev.map(x=>{const e=ed[x.id];if(!e)return x;
+      const np={...x,prontaDesde:e.prontaDesde||"",cost:Number(e.cost||0),price:Number(e.price||0)>0?Number(e.price):x.price};
+      if(np.prontaDesde!==(x.prontaDesde||"")||np.cost!==Number(x.cost||0)||np.price!==x.price)n++;
+      return np;}));
+    showSavedGlobal("Peças atualizadas!");onClose();
+  };
+  const inp={padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:12,color:C.cafe,background:C.branco,width:"100%",boxSizing:"border-box"};
+  return (
+    <Modal title="🗓️ Peças prontas — desde quando e quanto custaram" onClose={onClose} wide>
+      <div style={{fontSize:12,color:C.oliva,marginBottom:10,lineHeight:1.5}}>
+        Preencha o <b>mês em que cada peça ficou pronta</b> (se não lembrar o mês exato, use um aproximado) e o <b>custo do material</b>, se souber.
+        Peça com mais de {PARADA_DIAS} dias aparece como <b style={{color:C.vermelho}}>parada</b>.
+      </div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
+        <Card style={{flex:"1 1 120px",textAlign:"center",padding:"10px"}}><div style={{fontSize:18,color:C.vermelho,fontWeight:700}}>{pecasParadas}</div><div style={{fontSize:10,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>peças paradas</div></Card>
+        <Card style={{flex:"1 1 120px",textAlign:"center",padding:"10px"}}><div style={{fontSize:18,color:C.cafe,fontWeight:700}}>{fmtBRL(valorParado)}</div><div style={{fontSize:10,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>parado em preço de venda</div></Card>
+        <Card style={{flex:"1 1 120px",textAlign:"center",padding:"10px"}}><div style={{fontSize:18,color:semData?C.dourado:C.verde,fontWeight:700}}>{semData}</div><div style={{fontSize:10,color:C.oliva,textTransform:"uppercase",letterSpacing:"1px"}}>sem data ainda</div></Card>
+      </div>
+      <div style={{display:"flex",gap:6,marginBottom:8,fontSize:11,alignItems:"center",color:C.oliva}}>Ordenar:
+        <Btn sm v={ordem==="parada"?"gold":"ghost"} onClick={()=>setOrdem("parada")}>Mais tempo parada</Btn>
+        <Btn sm v={ordem==="nome"?"gold":"ghost"} onClick={()=>setOrdem("nome")}>Nome</Btn>
+      </div>
+      {lista.length===0&&<div style={{textAlign:"center",padding:24,color:C.oliva,fontStyle:"italic"}}>Nenhuma peça pronta com estoque.</div>}
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {linhas.map(({p,e,d})=>{
+          const parada=d!=null&&d>=PARADA_DIAS;
+          const preco=Number(e.price||0),custo=Number(e.cost||0);
+          return (
+            <div key={p.id} data-linha={p.name} style={{display:"grid",gridTemplateColumns:"minmax(150px,1.6fr) 1fr 0.8fr 0.8fr",gap:8,alignItems:"center",padding:"8px 10px",borderRadius:8,background:parada?"#FBEDEC":C.linho,border:`1px solid ${parada?"#F0C9C5":"transparent"}`}}>
+              <div style={{display:"flex",gap:8,alignItems:"center",minWidth:0}}>
+                <ProdPhoto photos={p.photos} emoji={p.img} size={40}/>
+                <div style={{minWidth:0}}>
+                  <div style={{fontSize:12,fontWeight:700,color:C.cafe,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                  <div style={{fontSize:10,color:C.oliva}}>{p.stock} em estoque{d!=null?` · ${parada?"⏳ parada há ":"pronta há "}${tempoParadaTxt(d)}`:" · sem data"}</div>
+                  {preco>0&&custo>0&&<div style={{fontSize:10,color:C.oliva}}>Sobra por peça: <b style={{color:preco-custo>0?C.verde:C.vermelho}}>{fmtBRL(preco-custo)}</b> ({Math.round((preco-custo)/preco*100)}%)</div>}
+                </div>
+              </div>
+              <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Pronta desde<input type="month" value={e.prontaDesde} max={mesHoje()} onChange={ev=>E(p.id,"prontaDesde",ev.target.value)} style={inp}/></label>
+              <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Custo R$<input type="number" value={e.cost} onChange={ev=>E(p.id,"cost",ev.target.value)} style={inp}/></label>
+              <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Preço R$<input type="number" value={e.price} onChange={ev=>E(p.id,"price",ev.target.value)} style={inp}/></label>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}>
+        <Btn v="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn onClick={salvar}>Salvar tudo</Btn>
+      </div>
+    </Modal>
+  );
+};
+
 const StockPronta = ({products,setProducts,modelos=[],stockSup=[],setStockSup}) => {
   const pronta=products.filter(p=>p.type==="pronta");
+  const [rapido,setRapido]=useState(false);
+  const nParadas=pronta.filter(p=>{const d=diasParada(p);return d!=null&&d>=PARADA_DIAS;}).length;
+  const nSemData=pronta.filter(p=>Number(p.stock)>0&&!p.prontaDesde).length;
   // Entrada de peças prontas: soma no estoque e dá baixa nos materiais da receita
   const darEntrada=(p)=>{
     const r=window.prompt(`Quantas peças de "${p.name}" entraram no estoque?`,"1");
@@ -4040,6 +4148,8 @@ const StockPronta = ({products,setProducts,modelos=[],stockSup=[],setStockSup}) 
       if(c===null)return;
       setProducts(prev=>prev.map(x=>{if(x.id!==p.id)return x;const ev={...(x.estoqueVar||{})};const k=evChave(t.trim()||"—",c.trim()||"—");ev[k]=Number(ev[k]||0)+n;return{...x,estoqueVar:ev,stock:evTotal({...x,estoqueVar:ev})};}));
     }else setProducts(prev=>prev.map(x=>x.id===p.id?{...x,stock:(x.stock||0)+n}:x));
+    // estava sem estoque: as peças novas começam a contar a partir deste mês
+    if(Number(p.stock||0)<=0)setProducts(prev=>prev.map(x=>x.id===p.id?{...x,prontaDesde:mesHoje()}:x));
     showSavedGlobal(baixar?"Entrada feita e materiais baixados!":"Entrada feita!");
   };
   return (
@@ -4048,13 +4158,23 @@ const StockPronta = ({products,setProducts,modelos=[],stockSup=[],setStockSup}) 
         <Card style={{flex:"1 1 130px",textAlign:"center"}}><div style={{fontSize:20,fontFamily:"'Playfair Display',serif",color:C.dourado}}>{pronta.length}</div><div style={{fontSize:10,color:C.oliva,letterSpacing:"1px",textTransform:"uppercase",marginTop:2}}>Produtos pronta entrega</div></Card>
         <Card style={{flex:"1 1 130px",textAlign:"center"}}><div style={{fontSize:20,fontFamily:"'Playfair Display',serif",color:C.cafe}}>{pronta.reduce((a,p)=>a+Number(p.stock||0),0)}</div><div style={{fontSize:10,color:C.oliva,letterSpacing:"1px",textTransform:"uppercase",marginTop:2}}>Peças em estoque</div></Card>
       </div>
+      {pronta.length>0&&<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",background:nParadas||nSemData?"#FBEDEC":C.linho,borderRadius:8,padding:"10px 14px",marginBottom:14}}>
+        <div style={{flex:"1 1 220px",fontSize:12,color:C.cafe}}>
+          {nParadas>0&&<b style={{color:C.vermelho}}>⏳ {nParadas} produto{nParadas>1?"s":""} parado{nParadas>1?"s":""} há mais de {PARADA_DIAS} dias. </b>}
+          {nSemData>0&&<span>{nSemData} ainda sem a data em que ficou pronto.</span>}
+          {!nParadas&&!nSemData&&<span>Todas as peças com data preenchida e nenhuma parada ✓</span>}
+        </div>
+        <Btn sm v="gold" onClick={()=>setRapido(true)}>🗓️ Preencher datas e custos</Btn>
+      </div>}
+      {rapido&&<ParadasRapido products={products} setProducts={setProducts} onClose={()=>setRapido(false)}/>}
       {pronta.length===0&&<div style={{textAlign:"center",padding:"30px",color:C.oliva,fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:14}}>Cadastre produtos do tipo "Pronta entrega" na aba Produtos ✦</div>}
       <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
         {pronta.map(p=>(
           <Card key={p.id} style={{flex:"1 1 180px",minWidth:170}}>
             <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:10}}>
               <ProdPhoto photos={p.photos} emoji={p.img} size={46}/>
-              <div><div style={{fontSize:13,fontWeight:700}}>{p.name}</div><div style={{fontSize:11,color:C.oliva}}>{p.category}</div></div>
+              <div><div style={{fontSize:13,fontWeight:700}}>{p.name}</div><div style={{fontSize:11,color:C.oliva}}>{p.category}</div>
+                {(()=>{const d=diasParada(p);return d!=null&&<div style={{fontSize:10,fontWeight:600,color:d>=PARADA_DIAS?C.vermelho:C.oliva}}>{d>=PARADA_DIAS?"⏳ parada há ":"pronta há "}{tempoParadaTxt(d)}</div>;})()}</div>
             </div>
             {evUsa(p)?<div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
               <TabelaEstoqueVar compacta p={p} onChange={v=>setProducts(prev=>prev.map(x=>x.id===p.id?{...x,estoqueVar:v,stock:evTotal({...x,estoqueVar:v})}:x))}/>
@@ -15548,7 +15668,7 @@ const FichaPedido = ({order,products,onClose,config}) => {
 };
 
 // ─── SITE PÚBLICO (catálogo para clientes) ────────────────────────────────────
-const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config={},orders=[],setOrders,clients=[],setClients,promocoes=[]}) => {
+const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config={},orders=[],setOrders,clients=[],setClients,promocoes=[],selecaoPreset,onSelecaoUsada}) => {
   const [secao,setSecao]=useState("inicio");
   const [compraModal,setCompraModal]=useState(null);
   const [rastrear,setRastrear]=useState(false);
@@ -15577,6 +15697,8 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const [selec,setSelec]=useState([]);
   const [paraCli,setParaCli]=useState("");
   const [paraTel,setParaTel]=useState("");
+  // vindo do Painel: abre o "Montar catálogo" já com as peças marcadas
+  useEffect(()=>{if(selecaoPreset&&selecaoPreset.length){setMontar(true);setSelec(selecaoPreset);if(onSelecaoUsada)onSelecaoUsada();}},[selecaoPreset]);
 
   // Link direto de um produto (ex: ?loja=1&produto=ID) — ao clicar, a cliente já
   // cai direto na ficha do produto, sem precisar navegar pela loja toda.
@@ -16080,9 +16202,130 @@ const promoPorCodigo=(promocoes,codigo)=>{const c=String(codigo||"").trim().toUp
 const promoCupomUrl=(()=>{try{return (new URLSearchParams(window.location.search).get("cupom")||"").trim().toUpperCase();}catch(e){return"";}})();
 const promoDataCurta=(d)=>d?`${d.slice(8,10)}/${d.slice(5,7)}`:"";
 
-const Promocoes=({promocoes=[],setPromocoes,products=[],categories=[]})=>{
+// ─── PAINEL DO ARTESANATO ─────────────────────────────────────────────────────
+// Uma tela pra olhar uma vez por semana: o que está parado, o que vendeu,
+// o que fazer pra escoar e quem chamar.
+const _digitos=(s)=>String(s||"").replace(/\D/g,"");
+const _precoProd=(p)=>Number(p&&p.price)||Number(p&&p.valorPorTamanho&&p.valorPorTamanho[0]&&p.valorPorTamanho[0].preco)||0;
+// desconto que ainda deixa a peça 30% acima do custo
+const descontoMaxPeca=(p)=>{const v=_precoProd(p),c=Number(p&&p.cost||0);if(!(v>0)||!(c>0))return null;return Math.max(0,Math.min(60,Math.floor((1-c*1.3/v)*100)));};
+const _dataNasc=(n)=>{n=String(n||"").trim();if(!n)return null;let d,m;if(n.includes("/")){[d,m]=n.split("/");}else{const p=n.split("-");m=p[1];d=p[2];}d=Number(d);m=Number(m);return d>0&&m>0?{d,m}:null;};
+const _diasAteAniv=(n)=>{const x=_dataNasc(n);if(!x)return null;const h=new Date();h.setHours(0,0,0,0);let a=new Date(h.getFullYear(),x.m-1,x.d);if(a<h)a=new Date(h.getFullYear()+1,x.m-1,x.d);return Math.round((a-h)/864e5);};
+const _diasDesde=(iso)=>{if(!iso)return null;const d=new Date(String(iso).slice(0,10)+"T12:00:00");return isNaN(d)?null:Math.floor((Date.now()-d.getTime())/864e5);};
+const _primeiroNome=(n)=>String(n||"").trim().split(/\s+/)[0]||"";
+
+const PainelArtesanato=({products=[],orders=[],clients=[],setClients,setOrders,promocoes=[],setView,abrirPromocao,abrirDivulgacao})=>{
+  const mes=today.slice(0,7);
+  const prontas=products.filter(p=>p&&p.type==="pronta"&&Number(p.stock)>0);
+  const comDias=prontas.map(p=>({p,d:diasParada(p)}));
+  const paradas=comDias.filter(x=>x.d!=null&&x.d>=PARADA_DIAS).sort((a,b)=>b.d-a.d);
+  const semData=comDias.filter(x=>x.d==null);
+  const pecas=(l)=>l.reduce((a,x)=>a+Number(x.p.stock||0),0);
+  const valorParado=paradas.reduce((a,x)=>a+_precoProd(x.p)*Number(x.p.stock||0),0);
+  const vendasMes=orders.filter(o=>o&&String(o.dataCompra||"").startsWith(mes)&&o.status!=="Cancelado");
+  const totalMes=vendasMes.reduce((a,o)=>a+Number(o.precoFinal||o.price||0),0);
+  const comCupom=vendasMes.filter(o=>o.cupom).length;
+  const nPecasMes=vendasMes.reduce((a,o)=>a+((o.itens&&o.itens.length)?o.itens.reduce((s,i)=>s+Number(i.qty||1),0):Number(o.qty||1)),0);
+  // paradas que saíram este mês (vendas que tiraram do estoque uma peça pronta havia 90+ dias)
+  const escoadas=vendasMes.reduce((a,o)=>a+(o.estoqueBaixa||[]).reduce((s,b)=>{const p=products.find(x=>x&&x.id===b.pid);if(!p||!p.prontaDesde)return s;const ini=new Date(String(p.prontaDesde).slice(0,7)+"-01T12:00:00"),dv=new Date(String(o.dataCompra).slice(0,10)+"T12:00:00");return s+((dv-ini)/864e5>=PARADA_DIAS?Number(b.q||0):0);},0),0);
+
+  const velhas=paradas.filter(x=>x.d>=365), medias=paradas.filter(x=>x.d<365);
+  const sugDesc=(l)=>{const v=l.map(x=>descontoMaxPeca(x.p)).filter(v=>v!=null);return v.length?Math.min(...v):null;};
+  const nomesTxt=(l)=>{const n=l.map(x=>x.p.name);return n.length<=2?n.join(" e "):`${n.slice(0,2).join(", ")} e mais ${n.length-2}`;};
+  // kits: duas peças paradas da mesma categoria (ou que dividem uma cor)
+  const kits=(()=>{const usados=new Set(),r=[];const cores=p=>(p.cores||[]).map(c=>String(c.nome||c).toLowerCase());
+    for(const a of paradas){if(r.length>=2)break;if(usados.has(a.p.id))continue;
+      const b=paradas.find(x=>x.p.id!==a.p.id&&!usados.has(x.p.id)&&(x.p.category===a.p.category||cores(x.p).some(c=>cores(a.p).includes(c))));
+      if(b){usados.add(a.p.id);usados.add(b.p.id);r.push({a:a.p,b:b.p,motivo:b.p.category===a.p.category?`mesma categoria (${a.p.category})`:"combinam na cor"});}}
+    return r;})();
+  const promoAtiva=(id)=>promocoes.some(pr=>promoStatus(pr)==="ativa"&&(pr.produtos||[]).includes(id));
+
+  // ── clientes para chamar ──
+  const pedidosDe=(c)=>{const tel=_digitos(c.phone).slice(-8);const nome=String(c.name||"").trim().toLowerCase();return orders.filter(o=>o&&o.status!=="Cancelado"&&((tel&&_digitos(o.phone).slice(-8)===tel)||(nome&&String(o.client||"").trim().toLowerCase()===nome)));};
+  const contatoRecente=(c,tipo)=>{const u=(c.contatosLoja||{})[tipo];return u&&_diasDesde(u)<45;};
+  const chamar=[];
+  (clients||[]).filter(c=>c&&pcEhCli(c)&&_digitos(c.phone).length>=10).forEach(c=>{
+    const ped=pedidosDe(c);
+    const da=_diasAteAniv(c.nascimento);
+    if(da!=null&&da<=7&&!contatoRecente(c,"aniv"))chamar.push({c,tipo:"aniv",ordem:da,txt:da===0?"🎂 aniversário hoje":`🎂 aniversário em ${da} dia${da>1?"s":""}`,
+      msg:`Oi, ${_primeiroNome(c.name)}! ${da===0?"Feliz aniversário!":"Seu aniversário está chegando!"} 💜 Desejo um novo ano leve, cheio de coisas boas e de muito aconchego. Um beijo, Simara`});
+    if(ped.length){const ult=ped.map(o=>o.dataCompra).filter(Boolean).sort().slice(-1)[0];const dd=_diasDesde(ult);
+      if(dd!=null&&dd>=180&&!contatoRecente(c,"volta"))chamar.push({c,tipo:"volta",ordem:100+Math.min(dd,999)/1000,txt:`🧶 comprou há ${tempoParadaTxt(dd)}`,
+        msg:`Oi, ${_primeiroNome(c.name)}! Tudo bem? 💜 Tem peças novas e algumas especiais por aqui e lembrei de você. Dá uma olhadinha quando puder: ${window.location.origin}/?loja=1`});}
+  });
+  const pedirDepo=orders.filter(o=>o&&["Concluído","Enviado"].includes(o.status)&&!o.depoPedido&&_digitos(o.phone).length>=10&&(_diasDesde(o.dataEntrega||o.delivery||o.dataCompra)??999)<=45)
+    .slice(-5).map(o=>({o,tipo:"depo",ordem:50,txt:`⭐ pedir depoimento (${o.product||"peça"})`,
+      msg:`Oi, ${_primeiroNome(o.client)}! Tudo bem? 💜 Queria saber se você gostou da sua peça (${o.product||"sua encomenda"}). Se puder me mandar uma fotinho ou uma frase contando o que achou, me ajuda demais!`}));
+  const lista=[...chamar,...pedirDepo].sort((a,b)=>a.ordem-b.ordem).slice(0,8);
+  const enviar=(it)=>{
+    const tel=_digitos(it.c?it.c.phone:it.o.phone);
+    waAbrirUrl(`https://wa.me/${tel}?text=${encodeURIComponent(it.msg)}`);
+    if(it.o&&setOrders)setOrders(prev=>prev.map(o=>o.id===it.o.id?{...o,depoPedido:today}:o));
+    if(it.c&&setClients)setClients(prev=>prev.map(c=>c.id===it.c.id?{...c,contatosLoja:{...(c.contatosLoja||{}),[it.tipo]:today}}:c));
+  };
+
+  const card={background:C.branco,border:`1px solid ${C.areia}`,borderRadius:10,padding:"12px 14px"};
+  const kpi=(rot,val,sub,cor)=>(<div style={{flex:"1 1 150px",background:C.linho,borderRadius:10,padding:"12px 14px"}}>
+    <div style={{fontSize:11,color:C.oliva,letterSpacing:"0.6px",textTransform:"uppercase"}}>{rot}</div>
+    <div style={{fontSize:22,fontWeight:700,color:cor||C.cafe,fontFamily:"'Playfair Display',serif"}}>{val}</div>
+    <div style={{fontSize:11,color:C.oliva}}>{sub}</div></div>);
+  const acao=(ic,cor,tit,sub,btn,onClick)=>(<div style={{...card,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+    <div style={{fontSize:22,width:30,textAlign:"center",color:cor}}>{ic}</div>
+    <div style={{flex:"1 1 260px"}}><div style={{fontSize:14,fontWeight:700,color:C.cafe}}>{tit}</div><div style={{fontSize:12,color:C.oliva,lineHeight:1.5}}>{sub}</div></div>
+    {btn&&<Btn sm v="gold" onClick={onClick}>{btn}</Btn>}</div>);
+  const daqui15=new Date(Date.now()+15*864e5).toISOString().slice(0,10);
+
+  return(<div className="fade" style={{padding:24,maxWidth:1000,display:"flex",flexDirection:"column",gap:14}}>
+    <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+      {kpi("Peças paradas",pecas(paradas),`mais de ${PARADA_DIAS} dias`,pecas(paradas)?C.vermelho:C.verde)}
+      {kpi("Valor parado",fmtBRL(valorParado),"pelo preço de venda")}
+      {kpi("Vendido no mês",fmtBRL(totalMes),`${nPecasMes} peça${nPecasMes===1?"":"s"}${comCupom?` · ${comCupom} com cupom`:""}`,C.verde)}
+      {kpi("Paradas que saíram",escoadas,"neste mês")}
+    </div>
+
+    {semData.length>0&&<div style={{background:"#FFF4D6",border:"1px solid #E8D29A",borderRadius:10,padding:"10px 14px",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+      <div style={{flex:"1 1 260px",fontSize:12,color:"#7A5A12"}}><b>{semData.length} produto{semData.length>1?"s":""} pronto{semData.length>1?"s":""} sem a data em que ficou pronto.</b> Sem ela o painel não sabe se está parado — preencha em Estoque → Peças Prontas → 🗓️ Preencher datas e custos.</div>
+      <Btn sm v="ghost" onClick={()=>setView&&setView("stock")}>Ir para o Estoque</Btn>
+    </div>}
+
+    <div style={{fontSize:12,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,marginTop:4}}>O que fazer agora</div>
+    {velhas.length>0&&(()=>{const s=sugDesc(velhas);const pct=s!=null?Math.max(5,Math.min(25,Math.floor(s/5)*5)):15;
+      return acao("🏷️",C.vermelho,`${pecas(velhas)} peça${pecas(velhas)>1?"s":""} parada${pecas(velhas)>1?"s":""} há mais de 1 ano`,
+        `${nomesTxt(velhas)} · ${s!=null?`dá para dar até ${s}% e ainda ficar 30% acima do custo`:"preencha o custo das peças para eu sugerir até quanto dá para descontar"}${velhas.some(x=>promoAtiva(x.p.id))?" · algumas já estão em promoção":""}`,
+        "Criar promoção",()=>abrirPromocao({nome:"Achados do ateliê",codigo:"ACHADOS",pct,inicio:today,ate:daqui15,produtos:velhas.map(x=>x.p.id)}));})()}
+    {medias.length>0&&acao("📣","#B07A1E",`${pecas(medias)} peça${pecas(medias)>1?"s":""} parada${pecas(medias)>1?"s":""} entre 3 e 12 meses`,
+      `${nomesTxt(medias)} · ainda sem desconto: precisam de vitrine (artes, grupos, stories)`,"Montar divulgação",()=>abrirDivulgacao(medias.map(x=>x.p.id)))}
+    {kits.map(k=>acao("🎁",C.dourado,`Kit sugerido: ${k.a.name} + ${k.b.name}`,`As duas estão paradas e ${k.motivo} · kit sai como presente, não como liquidação`,
+      "Criar promoção do kit",()=>abrirPromocao({nome:`Kit ${k.a.name} + ${k.b.name}`,codigo:"KIT",pct:15,inicio:today,ate:daqui15,produtos:[k.a.id,k.b.id]})))}
+    {!paradas.length&&<div style={{...card,fontSize:13,color:C.oliva,fontStyle:"italic"}}>{prontas.length?"Nenhuma peça parada há mais de 90 dias ✓":"Nenhuma peça pronta com estoque cadastrada."}</div>}
+
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))",gap:12,marginTop:4}}>
+      <div style={card}>
+        <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:8}}>⏳ Mais tempo paradas</div>
+        {paradas.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhuma.</div>}
+        {paradas.slice(0,6).map(({p,d})=>(<div key={p.id} style={{display:"flex",gap:8,alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.linho}`}}>
+          <ProdPhoto photos={p.photos} emoji={p.img} size={32}/>
+          <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,fontWeight:600,color:C.cafe,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+            <div style={{fontSize:10,color:C.oliva}}>{p.stock} un · {fmtBRL(_precoProd(p))}{promoAtiva(p.id)?" · 🏷️ em promoção":""}</div></div>
+          <div style={{fontSize:11,fontWeight:700,color:C.vermelho,whiteSpace:"nowrap"}}>{tempoParadaTxt(d)}</div></div>))}
+      </div>
+      <div style={card}>
+        <div style={{fontSize:13,fontWeight:700,color:C.cafe,marginBottom:8}}>💬 Clientes para chamar</div>
+        {lista.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic",lineHeight:1.5}}>Ninguém por enquanto. Aqui aparecem aniversariantes da semana, quem comprou há mais de 6 meses e quem recebeu a peça há pouco (para pedir depoimento).</div>}
+        {lista.map((it,i)=>{const nome=it.c?it.c.name:it.o.client;return(<div key={i} style={{display:"flex",gap:8,alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.linho}`}}>
+          <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,fontWeight:600,color:C.cafe}}>{nome}</div><div style={{fontSize:10,color:C.oliva}}>{it.txt}</div></div>
+          <button onClick={()=>enviar(it)} title="Abrir WhatsApp com a mensagem pronta" style={{background:"#25D366",color:"#fff",border:"none",borderRadius:14,padding:"5px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>WhatsApp</button></div>);})}
+        {lista.length>0&&<div style={{fontSize:10,color:C.oliva,marginTop:6}}>Depois de chamar, a pessoa sai da lista (volta daqui a 45 dias se ainda fizer sentido).</div>}
+      </div>
+    </div>
+  </div>);
+};
+
+const Promocoes=({promocoes=[],setPromocoes,products=[],categories=[],preset,onPresetUsado})=>{
   const vazio={nome:"",codigo:"",pct:10,inicio:"",ate:"",produtos:[],ativa:true,mostrarNaLoja:true};
   const [form,setForm]=useState(null);
+  // vindo do Painel: já abre a campanha montada (você ainda revisa antes de salvar)
+  useEffect(()=>{if(preset){setForm({...vazio,...preset});if(onPresetUsado)onPresetUsado();}},[preset]);
   const [busca,setBusca]=useState("");
   const COR={ativa:{bg:"#D4E8D4",c:"#2E6B2E",t:"Ativa"},agendada:{bg:"#E9ECF4",c:"#23355A",t:"Agendada"},pausada:{bg:"#F1ECEC",c:"#8A7D72",t:"Pausada"},encerrada:{bg:"#F6E7E5",c:"#B0453F",t:"Encerrada"}};
   const precoP=(p)=>Number(p.price)||Number(p.valorPorTamanho?.[0]?.preco)||0;
@@ -16227,7 +16470,7 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
     // mesma regra do pedido manual: a previsão considera o que já está na fila
     const del=calcProximaEntrega(orders||[],produto,config).novaEntrega;
     const baixaEst=estoqueCalcBaixa([produto],[{productId:produto.id,product:produto.name,size:sel.tamanho,color:sel.cor,qty:1}]);
-    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,productId:produto.id,qty:1,estoqueBaixa:baixaEst,...(baixaEst.length?{estoqueLoja:true}:{}),color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:descontoValor,cupom:cupomOk?promoCupom.codigo:"",dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
+    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,productId:produto.id,qty:1,viaLoja:true,estoqueBaixa:baixaEst,...(baixaEst.length?{estoqueLoja:true}:{}),color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:descontoValor,cupom:cupomOk?promoCupom.codigo:"",dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
     // tira do estoque na nuvem ANTES de gravar o pedido — assim, quando o app abrir o
     // pedido novo, o estoque atualizado já está lá pra ser lido
     if(setOrders){const gravar=()=>setOrders(prev=>reorderQ([...(prev||[]),novo]));if(baixaEst.length)estoqueNuvem(baixaEst,-1).then(ok=>{if(!ok){delete novo.estoqueLoja;novo.estoquePendente=true;}gravar();});else gravar();}
@@ -17726,10 +17969,30 @@ function App() {
   const [clients,   setClients   ]=useStorage("clients",     INIT.clients);
   const [stockSup,  setStockSup  ]=useStorage("stockSup",    INIT.stockSup);
   const [finance,   setFinance   ]=useStorage("finance",     INIT.finance);
+  // Venda pela loja vira conta a receber (pendente), igual ao pedido lançado à mão.
+  const _lancLojaRef=useRef(new Set());
+  useEffect(()=>{
+    if(isLoja)return;
+    if(!MODO_SEM_NUVEM&&(!_fbLoaded.orders||!_fbLoaded.finance))return;
+    const comLanc=new Set((finance||[]).filter(f=>f&&f.orderId).map(f=>f.orderId));
+    const pend=(orders||[]).filter(o=>o&&o.viaLoja&&!o.lancGerado&&o.status!=="Cancelado"&&!_lancLojaRef.current.has(o.id));
+    if(!pend.length)return;
+    pend.forEach(o=>_lancLojaRef.current.add(o.id));
+    const novos=pend.filter(o=>!comLanc.has(o.id)&&Number(o.precoFinal||o.price||0)>0).map(o=>{
+      const cat=((products||[]).find(p=>p&&(p.id===o.productId||p.name===o.product))||{}).category||"Moda";
+      return {id:uid(),type:"receita",category:cat,centrocusto:"Artesanato",tipoNegocio:"Artesanato",orderId:o.id,clientName:o.client,payment:o.payment,
+        dataLancamento:o.dataCompra,pago:false,desc:`${o.id} – ${o.product} – Loja online`,value:Number(o.precoFinal||o.price),date:o.dataCompra,dataVencimento:o.dataCompra};
+    });
+    if(novos.length)setFinance(prev=>[...prev,...novos]);
+    const ids=new Set(pend.map(o=>o.id));
+    setOrders(prev=>prev.map(o=>ids.has(o.id)?{...o,lancGerado:true}:o));
+  },[orders,finance.length]);
   const [contas,    setContas    ]=useStorage("contas",      INIT.contas);
   const [frases,    setFrases    ]=useStorage("frases",      INIT.frases);
   const [banners,   setBanners   ]=useStorage("banners",     INIT.banners);
   const [promocoes, setPromocoes ]=useStorage("promocoes",   []);
+  const [promoPreset,setPromoPreset]=useState(null);
+  const [selecaoPreset,setSelecaoPreset]=useState(null);
   const [depoimentos,setDepoimentos]=useStorage("depoimentos",INIT.depoimentos);
   const [categories,setCategories]=useStorage("categories",  INIT.categories);
   const [subcategories,setSubcategories]=useStorage("subcategories", INIT.subcategories);
@@ -17887,6 +18150,7 @@ function App() {
     site:["Catálogo",""],
     products:["Produtos","Catálogo e precificação"],
     orders:["Encomendas","Gestão de pedidos"],
+    painelArt:["Painel do Artesanato","O que está parado, o que vendeu e o que fazer"],
     production:["Produção","Fila e capacidade"],
     stock:["Estoque","Materiais e peças prontas"],
     finance:["Financeiro","Receitas, despesas e fluxo de caixa"],
@@ -17948,8 +18212,9 @@ function App() {
         {/* CONTEÚDO */}
         <div style={{flex:1,overflowY:"auto"}}>
           {view==="dashboard"   &&<Dashboard jornada={jornada} notasDia={notasDia} setNotasDia={setNotasDia} orders={orders} finance={finance} stockSup={stockSup} frases={frases} clients={clients} config={config} compromissos={compromissos} setCompromissos={setCompromissos} publicacoes={publicacoes} setPublicacoes={setPublicacoes} cartas={cartas} volumes={volumes} setCartas={setCartas} setFrases={setFrases} setView={setView} focoDia={focoDia} setFocoDia={setFocoDia}/>}
-          {view==="promocoes"   &&<Promocoes promocoes={promocoes} setPromocoes={setPromocoes} products={products} categories={categories}/>}
-          {view==="site"        &&<SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/>}
+          {view==="painelArt"   &&<PainelArtesanato products={products} orders={orders} clients={clients} setClients={setClients} setOrders={setOrders} promocoes={promocoes} setView={setView} abrirPromocao={pr=>{setPromoPreset(pr);setView("promocoes");}} abrirDivulgacao={ids=>{setSelecaoPreset(ids);setView("site");}}/>}
+          {view==="promocoes"   &&<Promocoes promocoes={promocoes} setPromocoes={setPromocoes} products={products} categories={categories} preset={promoPreset} onPresetUsado={()=>setPromoPreset(null)}/>}
+          {view==="site"        &&<SitePublico selecaoPreset={selecaoPreset} onSelecaoUsada={()=>setSelecaoPreset(null)} products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/>}
           {view==="products"    &&<Products products={products} setProducts={setProducts} categories={categories} subcategories={subcategories} config={config} stockSup={stockSup} modelos={modelos}/>}
           {view==="modelos"     &&<BibliotecaModelos modelos={modelos} setModelos={setModelos} products={products} setProducts={setProducts} stockSup={stockSup} config={config}/>}
           {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} setProducts={setProducts} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
