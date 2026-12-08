@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v175 · 2026-12-07 estoque-por-variacao";
+const APP_BUILD = "v176 · 2026-12-07 baixa-automatica-estoque";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1271,6 +1271,59 @@ const evQtd=(p,t,c)=>Number((p.estoqueVar||{})[evChave(t,c)]||0);
 const evTotal=(p)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(t=>evColunas(p).forEach(c=>{n+=evQtd(p,t,c);}));return n;};
 // quanto tem para uma escolha parcial (só tamanho, só cor ou os dois)
 const evDisp=(p,t,c)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(tt=>evColunas(p).forEach(cc=>{if((!t||tt===t||tt==="—")&&(!c||cc===c||cc==="—"))n+=evQtd(p,tt,cc);}));return n;};
+// ─── BAIXA AUTOMÁTICA DE ESTOQUE (peças prontas) ─────────────────────────────
+// Ao registrar um pedido, o que é peça pronta sai do estoque (inclusive na
+// combinação tamanho/cor). O pedido guarda em "estoqueBaixa" exatamente o que saiu,
+// e ao cancelar devolvemos essa mesma quantidade — nem mais, nem menos.
+const _evSemTraco=v=>(v&&v!=="—")?v:"";
+const estoqueCalcBaixa=(prods,itens)=>{
+  const usado={},baixa=[];
+  (itens||[]).forEach(it=>{
+    if(!it)return;
+    const p=(prods||[]).find(x=>x&&((it.productId&&x.id===it.productId)||(!it.productId&&x.name===it.product)));
+    if(!p||p.type!=="pronta")return;
+    const t=_evSemTraco(it.size),c=_evSemTraco(it.color),q=Math.max(0,Number(it.qty||1));
+    const v=evUsa(p),uk=p.id+"#"+(v?evChave(t,c):"");
+    const disp=(v?evQtd(p,t,c):Number(p.stock||0))-(usado[uk]||0);
+    const n=Math.min(q,Math.max(0,disp));
+    if(n<=0)return;
+    usado[uk]=(usado[uk]||0)+n;
+    baixa.push({pid:p.id,nome:p.name,t,c,v,q:n});
+  });
+  return baixa;
+};
+// sinal -1 = tira do estoque · +1 = devolve
+const estoqueAplica=(prods,baixa,sinal)=>{
+  if(!baixa||!baixa.length)return prods;
+  return (prods||[]).map(p=>{
+    if(!p)return p;
+    const ls=baixa.filter(b=>b.pid===p.id);if(!ls.length)return p;
+    const np={...p};if(p.estoqueVar)np.estoqueVar={...p.estoqueVar};
+    ls.forEach(b=>{
+      if(b.v&&np.estoqueVar){const k=evChave(b.t,b.c);np.estoqueVar[k]=Math.max(0,Number(np.estoqueVar[k]||0)+sinal*b.q);}
+      else np.stock=Math.max(0,Number(np.stock||0)+sinal*b.q);
+    });
+    if(evUsa(np))np.stock=evTotal(np);
+    return np;
+  });
+};
+const estoqueBaixaTxt=(baixa)=>(baixa||[]).map(b=>`${b.q}× ${b.nome}${b.t||b.c?` (${[b.t,b.c].filter(Boolean).join(" · ")})`:""}`).join(", ");
+// Venda feita pela loja (aparelho da cliente): mexe SÓ no registro daquele produto
+// na nuvem, numa transação — nunca regrava o catálogo inteiro a partir do celular dela.
+const estoqueNuvem=(baixa,sinal)=>{
+  if(!baixa||!baixa.length||MODO_SEM_NUVEM||typeof db==="undefined")return Promise.resolve(false);
+  const pids=[...new Set(baixa.map(b=>b.pid))];
+  const trab=Promise.all(pids.map(pid=>{
+    const ref=db.collection("atelie_col_products").doc(String(pid));
+    return db.runTransaction(async tx=>{
+      const d=await tx.get(ref);if(!d.exists)return;
+      let p;try{p=JSON.parse(d.data().value);}catch{return;}
+      const np=estoqueAplica([p],baixa,sinal)[0];
+      tx.set(ref,{value:JSON.stringify(np),updated:Date.now()});
+    });
+  })).then(()=>true).catch(e=>{console.warn("estoque nuvem:",e);return false;});
+  return Promise.race([trab,new Promise(r=>setTimeout(()=>r(false),8000))]);
+};
 const TabelaEstoqueVar=({p,onChange,compacta=false})=>{
   const linhas=evLinhas(p),cols=evColunas(p);
   const set=(t,c,v)=>onChange({...(p.estoqueVar||{}),[evChave(t,c)]:Math.max(0,Math.round(Number(v)||0))});
@@ -3048,7 +3101,7 @@ const evGerarArquivo=async(html,saida,baseNome)=>{
   return {file,prev:canvas.toDataURL("image/jpeg",0.75)};
 };
 
-const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,config,onFicha,clients,setClients,finance,setFinance,contas,setContas}) => {
+const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],setStockSup,config,onFicha,clients,setClients,finance,setFinance,contas,setContas}) => {
   const [filter,setFilter]=useState("Ativos");
   const [modal,setModal]=useState(null);
   const [baixaModal,setBaixaModal]=useState(null);
@@ -3133,8 +3186,11 @@ const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,co
 
     if(modal==="new"){
       const newId=proximoIdPedido(orders);
-      const novoOrder={...o,id:newId,read:true,historicoPagamentos:[],valorPago:0};
+      // peça pronta sai do estoque na hora
+      const baixaEst=estoqueCalcBaixa(products,itens);
+      const novoOrder={...o,id:newId,read:true,historicoPagamentos:[],valorPago:0,estoqueBaixa:baixaEst};
       setOrders(prev=>reorderQ([...prev,novoOrder]));
+      if(baixaEst.length&&setProducts){setProducts(prev=>estoqueAplica(prev,baixaEst,-1));showSavedGlobal(`📦 Saiu do estoque: ${estoqueBaixaTxt(baixaEst)}`);}
 
       // Auto-cadastra cliente
       if(o.client&&!clients.find(c=>c.name===o.client)){
@@ -3149,6 +3205,18 @@ const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,co
     } else {
       // EDIÇÃO — salva o pedido
       const pedidoOriginal=orders.find(x=>x.id===o.id);
+      // Pedido que já mexeu no estoque (criado a partir desta versão): se trocou peça,
+      // tamanho, cor ou quantidade, devolve o que tinha saído e tira o novo.
+      // Pedidos antigos (sem "estoqueBaixa") não são tocados.
+      if(setProducts&&pedidoOriginal&&Array.isArray(pedidoOriginal.estoqueBaixa)&&!pedidoOriginal.estoqueDevolvido&&pedidoOriginal.status!=="Cancelado"&&!(pedidoOriginal.estoqueLoja&&!pedidoOriginal.estoqueSinc)&&itens.some(it=>it&&it.product)){
+        const antes=pedidoOriginal.estoqueBaixa;
+        const nb=estoqueCalcBaixa(estoqueAplica(products,antes,+1),itens);
+        if(JSON.stringify(nb)!==JSON.stringify(antes)){
+          setProducts(prev=>estoqueAplica(estoqueAplica(prev,antes,+1),nb,-1));
+          showSavedGlobal(`📦 Estoque ajustado${nb.length?`: ${estoqueBaixaTxt(nb)}`:""}`);
+        }
+        o={...o,estoqueBaixa:nb};
+      }
       setOrders(prev=>reorderQ(prev.map(x=>x.id===o.id?{...o,valorPago:x.valorPago,historicoPagamentos:x.historicoPagamentos}:x)));
 
       // Só pergunta sobre financeiro se mudou valor ou condição de pagamento
@@ -3182,7 +3250,22 @@ const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,co
     setBaixaModal(null);
   };
 
-  const cancelar=id=>setOrders(prev=>reorderQ(prev.map(o=>o.id===id?{...o,status:"Cancelado",read:true}:o)));
+  // Cancelar devolve ao estoque o que esse pedido tinha tirado
+  const cancelar=async id=>{
+    const ped=orders.find(o=>o.id===id);
+    const baixa=ped&&!ped.estoqueDevolvido?(ped.estoqueBaixa||[]):[];
+    let extra={};
+    if(baixa.length&&setProducts){
+      if(ped.estoqueLoja&&!ped.estoqueSinc){
+        // venda da loja que este aparelho ainda não leu: devolve direto na nuvem
+        const ok=await estoqueNuvem(baixa,+1);
+        if(!ok){alert("Não consegui devolver o estoque agora (internet?). O pedido não foi cancelado — tente de novo.");return;}
+      } else setProducts(prev=>estoqueAplica(prev,baixa,+1));
+      extra={estoqueDevolvido:true};
+      showSavedGlobal(`📦 Voltou pro estoque: ${estoqueBaixaTxt(baixa)}`);
+    }
+    setOrders(prev=>reorderQ(prev.map(o=>o.id===id?{...o,status:"Cancelado",read:true,...extra}:o)));
+  };
   // Troca o status; ao entrar em "Em produção" confere os materiais da receita e dá baixa no estoque
   const trocarStatus=(o,novo)=>{
     let extra={};
@@ -3377,6 +3460,7 @@ const Orders = ({orders,setOrders,products,modelos=[],stockSup=[],setStockSup,co
             <Btn v="oliva" onClick={()=>sendWA(detail)}>💬 WhatsApp</Btn>
             <Btn v="ghost" onClick={()=>{setDetail(null);openEdit(detail);}}>✎ Editar</Btn>
             {onFicha&&<Btn v="gold" onClick={()=>{setDetail(null);onFicha(detail);}}>📋 Ficha</Btn>}
+            {(detail.estoqueBaixa||[]).length>0&&<div style={{fontSize:11,padding:"6px 10px",borderRadius:6,background:detail.estoqueDevolvido?"#EEF6EE":"#F7EFF6",color:C.cafe,marginBottom:8}}>📦 {detail.estoqueDevolvido?"Devolvido ao estoque":"Saiu do estoque"}: {estoqueBaixaTxt(detail.estoqueBaixa)}</div>}
             {detail.status!=="Cancelado"&&<Btn v="ghost" onClick={()=>setEnvioModal(detail)}>📮 Imprimir documentos de envio</Btn>}
           </div>
         </Modal>
@@ -16142,8 +16226,11 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
     const id=proximoIdPedido(orders);
     // mesma regra do pedido manual: a previsão considera o que já está na fila
     const del=calcProximaEntrega(orders||[],produto,config).novaEntrega;
-    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:descontoValor,cupom:cupomOk?promoCupom.codigo:"",dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
-    if(setOrders)setOrders(prev=>reorderQ([...(prev||[]),novo]));
+    const baixaEst=estoqueCalcBaixa([produto],[{productId:produto.id,product:produto.name,size:sel.tamanho,color:sel.cor,qty:1}]);
+    const novo={id,client:dados.nome,phone:dados.phone,origem:dados.origem||"Instagram",product:produto.name,productId:produto.id,qty:1,estoqueBaixa:baixaEst,...(baixaEst.length?{estoqueLoja:true}:{}),color:sel.cor||"—",size:sel.tamanho||"—",measures:"",price:total,precoFinal:total,desconto:descontoValor,cupom:cupomOk?promoCupom.codigo:"",dataCompra:today,delivery:del,status:"Pedido recebido",valorPago:0,note:`Frete: ${fmtBRL(entrega.frete)} · ${entrega.prazo}`,tracking:"",payment:pag.tipo==="PIX"?"PIX":pag.tipo==="Cartao"?`Cartão ${pag.parcelas}x`:"Boleto",condicao:"À vista",entrada:0,parcelas:[],position:pos,read:false,endereco:dados.endereco,cep:dados.cep,nascimento:dados.nascimento,historicoPagamentos:[]};
+    // tira do estoque na nuvem ANTES de gravar o pedido — assim, quando o app abrir o
+    // pedido novo, o estoque atualizado já está lá pra ser lido
+    if(setOrders){const gravar=()=>setOrders(prev=>reorderQ([...(prev||[]),novo]));if(baixaEst.length)estoqueNuvem(baixaEst,-1).then(ok=>{if(!ok){delete novo.estoqueLoja;novo.estoquePendente=true;}gravar();});else gravar();}
     if(dados.nome&&setClients&&!(clients||[]).find(c=>c.name===dados.nome)){
       setClients(prev=>[...(prev||[]),{id:uid(),name:dados.nome,phone:dados.phone,email:"",city:"",orders:1,total,vip:false,joined:today,origem:"Divulgação",segmento:"Artesanato"}]);
     }
@@ -17609,6 +17696,33 @@ function App() {
   const [products,  setProducts  ]=useStorage("products",   INIT.products);
   const [modelos,   setModelos   ]=useStorage("modelos",    INIT.modelos);
   const [orders,    setOrders    ]=useStorage("orders",      INIT.orders);
+  // Vendas feitas pela loja online: o estoque já saiu na nuvem (no aparelho da cliente).
+  // Aqui o app só relê aquele(s) produto(s) da nuvem pra ficar com o número certo.
+  // Se a loja não conseguiu falar com a nuvem, o app tira do estoque por ela.
+  const _estoqueSincRef=useRef(new Set());
+  useEffect(()=>{
+    if(isLoja)return;
+    if(!MODO_SEM_NUVEM&&(!_fbLoaded.products||!_fbLoaded.orders))return;
+    const pend=(orders||[]).filter(o=>o&&(o.estoqueBaixa||[]).length&&((o.estoqueLoja&&!o.estoqueSinc)||o.estoquePendente)&&!_estoqueSincRef.current.has(o.id));
+    if(!pend.length)return;
+    pend.forEach(o=>_estoqueSincRef.current.add(o.id));
+    const local=pend.filter(o=>o.estoquePendente),nuvem=pend.filter(o=>!o.estoquePendente);
+    if(local.length){
+      setProducts(prev=>local.reduce((acc,o)=>estoqueAplica(acc,o.estoqueBaixa,-1),prev));
+      const ids=new Set(local.map(o=>o.id));
+      setOrders(prev=>prev.map(o=>ids.has(o.id)?{...o,estoquePendente:false,estoqueSinc:true}:o));
+    }
+    if(!nuvem.length||MODO_SEM_NUVEM)return;
+    const pids=[...new Set(nuvem.flatMap(o=>o.estoqueBaixa.map(b=>String(b.pid))))];
+    Promise.all(pids.map(id=>db.collection("atelie_col_products").doc(id).get({source:"server"}).then(d=>{try{return d.exists?JSON.parse(d.data().value):null;}catch{return null;}})))
+      .then(arr=>{
+        const mapa={};arr.forEach(p=>{if(p)mapa[String(p.id)]=p;});
+        setProducts(prev=>prev.map(p=>{const c=p&&mapa[String(p.id)];if(!c)return p;const np={...p,stock:c.stock};if(c.estoqueVar)np.estoqueVar=c.estoqueVar;return np;}));
+        const ids=new Set(nuvem.map(o=>o.id));
+        setOrders(prev=>prev.map(o=>ids.has(o.id)?{...o,estoqueSinc:true}:o));
+      })
+      .catch(()=>nuvem.forEach(o=>_estoqueSincRef.current.delete(o.id))); // tenta de novo depois
+  },[orders,products.length]);
   const [clients,   setClients   ]=useStorage("clients",     INIT.clients);
   const [stockSup,  setStockSup  ]=useStorage("stockSup",    INIT.stockSup);
   const [finance,   setFinance   ]=useStorage("finance",     INIT.finance);
@@ -17838,7 +17952,7 @@ function App() {
           {view==="site"        &&<SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/>}
           {view==="products"    &&<Products products={products} setProducts={setProducts} categories={categories} subcategories={subcategories} config={config} stockSup={stockSup} modelos={modelos}/>}
           {view==="modelos"     &&<BibliotecaModelos modelos={modelos} setModelos={setModelos} products={products} setProducts={setProducts} stockSup={stockSup} config={config}/>}
-          {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
+          {view==="orders"      &&<Orders orders={orders} setOrders={setOrders} products={products} setProducts={setProducts} modelos={modelos} stockSup={stockSup} setStockSup={setStockSup} config={config} onFicha={o=>setFichaModal(o)} clients={clients} setClients={setClients} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas}/>}
           {view==="production"  &&<Production orders={orders} products={products}/>}
           {view==="stock"       &&<Stock stockSup={stockSup} setStockSup={setStockSup} products={products} setProducts={setProducts} modelos={modelos}/>}
           {view==="fin_pagar_resumo"&&<ParcelasFornecedor pagina setView={setView} finance={finance} contas={contas} clients={clients} setFinance={setFinance}/>}
