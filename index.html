@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v182 · 2026-12-09 fotos-pendentes-descricao";
+const APP_BUILD = "v185 · 2026-12-09 link-acompanhamento";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1280,7 +1280,7 @@ const ProdPhoto = ({photos,emoji,size=120}) => (
 // ─── Estoque por variação (peças de pronta entrega com tamanhos e/ou cores) ───
 // produto.estoqueVar = {"M|Rosa":2,"G|Cru":0}  ("—" quando não tem tamanho ou cor)
 const evChave=(t,c)=>`${t||"—"}|${c||"—"}`;
-const evTem=(p)=>!!p&&p.type==="pronta"&&((p.tamanhos||[]).length>0||(p.cores||[]).length>0);
+const evTem=(p)=>!!p&&p.type==="pronta"&&!p.estoqueUnidades&&((p.tamanhos||[]).length>0||(p.cores||[]).length>0);
 const evLinhas=(p)=>(p.tamanhos||[]).length?p.tamanhos:["—"];
 const evColunas=(p)=>(p.cores||[]).length?p.cores.map(c=>c.nome):["—"];
 const evUsa=(p)=>evTem(p)&&p.estoqueVar&&typeof p.estoqueVar==="object"&&Object.keys(p.estoqueVar).length>0;
@@ -1288,6 +1288,16 @@ const evQtd=(p,t,c)=>Number((p.estoqueVar||{})[evChave(t,c)]||0);
 const evTotal=(p)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(t=>evColunas(p).forEach(c=>{n+=evQtd(p,t,c);}));return n;};
 // quanto tem para uma escolha parcial (só tamanho, só cor ou os dois)
 const evDisp=(p,t,c)=>{if(!evUsa(p))return Number(p.stock||0);let n=0;evLinhas(p).forEach(tt=>evColunas(p).forEach(cc=>{if((!t||tt===t||tt==="—")&&(!c||cc===c||cc==="—"))n+=evQtd(p,tt,cc);}));return n;};
+// ─── KITS (estoque contado em unidades) ─────────────────────────────────────
+// Ex.: "Kit com 2 unidades", "Kit com 4 unidades"... Com 10 unidades no estoque,
+// qualquer kit de até 10 pode ser vendido; vendeu o de 4, sobram 6 → kits de 2, 4 e 6.
+const kitUnid=(t)=>{const m=String(t||"").match(/\d+/);return m?Number(m[0]):0;};
+const kitPossivel=(p)=>!!p&&(p.tamanhos||[]).length>=1&&(p.tamanhos||[]).every(t=>kitUnid(t)>0);
+const kitModo=(p)=>!!p&&p.type==="pronta"&&!!p.estoqueUnidades&&kitPossivel(p);
+const kitMenor=(p)=>Math.min(...(p.tamanhos||[]).map(kitUnid));
+const kitCabe=(p,t)=>kitUnid(t)>0&&kitUnid(t)<=Number(p.stock||0);
+// valor de 1 unidade (pelo kit maior = preço por unidade mais baixo, conta conservadora)
+const kitValorUnid=(p)=>{const vs=(p.valorPorTamanho||[]).filter(v=>kitUnid(v.tamanho)>0&&Number(v.preco)>0).map(v=>Number(v.preco)/kitUnid(v.tamanho));return vs.length?Math.min(...vs):0;};
 // ─── PEÇAS PARADAS ────────────────────────────────────────────────────────────
 // "Pronta desde" (mês/ano) diz há quanto tempo a peça espera um dono.
 const PARADA_DIAS=90;
@@ -1320,6 +1330,16 @@ const estoqueCalcBaixa=(prods,itens)=>{
     const p=(prods||[]).find(x=>x&&((it.productId&&x.id===it.productId)||(!it.productId&&x.name===it.product)));
     if(!p||p.type!=="pronta")return;
     const t=_evSemTraco(it.size),c=_evSemTraco(it.color),q=Math.max(0,Number(it.qty||1));
+    if(kitModo(p)){
+      // kit: sai a quantidade de unidades do kit (vezes quantos kits)
+      const uk=p.id+"#un",un=kitUnid(t);if(!un)return;
+      const disp=Number(p.stock||0)-(usado[uk]||0);
+      const nk=Math.min(q,Math.floor(Math.max(0,disp)/un));
+      if(nk<=0)return;
+      usado[uk]=(usado[uk]||0)+nk*un;
+      baixa.push({pid:p.id,nome:p.name,t,c,v:false,q:nk*un,un:true});
+      return;
+    }
     const v=evUsa(p),uk=p.id+"#"+(v?evChave(t,c):"");
     const disp=(v?evQtd(p,t,c):Number(p.stock||0))-(usado[uk]||0);
     const n=Math.min(q,Math.max(0,disp));
@@ -1344,7 +1364,7 @@ const estoqueAplica=(prods,baixa,sinal)=>{
     return np;
   });
 };
-const estoqueBaixaTxt=(baixa)=>(baixa||[]).map(b=>`${b.q}× ${b.nome}${b.t||b.c?` (${[b.t,b.c].filter(Boolean).join(" · ")})`:""}`).join(", ");
+const estoqueBaixaTxt=(baixa)=>(baixa||[]).map(b=>b.un?`${b.q} unid. de ${b.nome}${b.t?` (${b.t})`:""}`:`${b.q}× ${b.nome}${b.t||b.c?` (${[b.t,b.c].filter(Boolean).join(" · ")})`:""}`).join(", ");
 // Venda feita pela loja (aparelho da cliente): mexe SÓ no registro daquele produto
 // na nuvem, numa transação — nunca regrava o catálogo inteiro a partir do celular dela.
 const estoqueNuvem=(baixa,sinal)=>{
@@ -2645,7 +2665,18 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
             <Sel label="Subcategoria" value={form.subcategory} onChange={v=>setForm(f=>({...f,subcategory:v}))} options={SUBS[form.category]||["Geral"]}/>
             <Sel label="Tipo" value={form.type} onChange={v=>setForm(f=>({...f,type:v}))} options={[{v:"encomenda",l:"🧶 Sob encomenda"},{v:"pronta",l:"🟢 Pronta entrega"}]}/>
             {!form.photos?.length&&<Inp label="Emoji" value={form.img} onChange={v=>setForm(f=>({...f,img:v}))}/>}
-            {form.type==="pronta"&&!evTem(form)&&<Inp label="Qtd em estoque" type="number" value={form.stock} onChange={v=>setForm(f=>({...f,stock:v}))}/>}
+            {form.type==="pronta"&&kitPossivel(form)&&<div style={{gridColumn:"1/-1",background:C.linho,borderRadius:8,padding:"10px 12px"}}>
+              <label style={{display:"flex",gap:8,alignItems:"flex-start",cursor:"pointer",fontSize:12,color:C.cafe}}>
+                <input type="checkbox" checked={!!form.estoqueUnidades} onChange={e=>{const on=e.target.checked;setForm(f=>{
+                  if(!on)return{...f,estoqueUnidades:false};
+                  // vinha da tabela por tamanho: converte para unidades (ex.: 1 kit de 10 = 10 unidades)
+                  let un=Number(f.stock||0);
+                  if(f.estoqueVar&&Object.keys(f.estoqueVar).length){un=Object.entries(f.estoqueVar).reduce((a,[k,q])=>a+kitUnid(k.split("|")[0])*Number(q||0),0);}
+                  return{...f,estoqueUnidades:true,stock:un};});}} style={{marginTop:2}}/>
+                <span><b>🧺 Vendido em kits — estoque contado em unidades</b><br/><span style={{color:C.oliva,fontSize:11}}>Você informa o total de unidades. A cliente pode comprar qualquer kit que caiba no que tem: com 10, vende o kit de 4 e sobram 6 (aí ficam disponíveis os kits de 2, 4 e 6).</span></span>
+              </label>
+            </div>}
+            {form.type==="pronta"&&!evTem(form)&&<Inp label={kitModo(form)?"Unidades em estoque (total)":"Qtd em estoque"} type="number" value={form.stock} onChange={v=>setForm(f=>({...f,stock:v}))}/>}
             {form.type==="pronta"&&<Inp label="Custo da peça (R$) — material" type="number" value={form.cost} onChange={v=>setForm(f=>({...f,cost:v}))}/>}
             {form.type==="pronta"&&evTem(form)&&<div style={{gridColumn:"1/-1",background:C.linho,borderRadius:8,padding:12}}>
               <div style={{fontSize:11,fontWeight:700,letterSpacing:"0.8px",textTransform:"uppercase",color:C.oliva,marginBottom:4}}>Quantidade disponível por {(form.tamanhos||[]).length&&(form.cores||[]).length?"tamanho e cor":(form.tamanhos||[]).length?"tamanho":"cor"}</div>
@@ -3155,6 +3186,7 @@ const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],se
   const [modal,setModal]=useState(null);
   const [baixaModal,setBaixaModal]=useState(null);
   const [detail,setDetail]=useState(null);
+  const [progImg,setProgImg]=useState(null);
   const [envioModal,setEnvioModal]=useState(null);
   const EF={client:"",phone:"",origem:"WhatsApp",itens:[{product:"",color:"",size:"",qty:1,price:0}],measures:"",price:0,desconto:0,tipoDesc:"valor",precoFinal:0,dataCompra:today,delivery:"",status:"Pedido recebido",valorPago:0,note:"",tracking:"",payment:"PIX",condicao:"À vista",entrada:0,dataEntradaPag:today,dataSaldo:"",parcelas:[],qtdParcelas:2,position:1};
   const [form,setForm]=useState(EF);
@@ -3427,6 +3459,7 @@ const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],se
         </Modal>
       )}
 
+      {progImg&&<ProgressoImagem o={progImg} products={products} setOrders={setOrders} onClose={()=>setProgImg(null)}/>}
       {detail&&(()=>{
         const itensDetail=detail.itens?.length>0?detail.itens:[{product:detail.product,color:detail.color,size:detail.size,qty:1,price:detail.price}];
         const toggleEtapa=(itemIdx,etapaId)=>{
@@ -3468,6 +3501,26 @@ const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],se
               <div><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",fontWeight:600,marginBottom:1}}>Total / Pago / Saldo</div><div style={{fontSize:13,fontWeight:700}}>{fmtBRL(detail.precoFinal||detail.price)} / {fmtBRL(detail.valorPago||0)} / <span style={{color:C.vermelho}}>{fmtBRL(Math.max(0,(detail.precoFinal||detail.price)-(detail.valorPago||0)))}</span></div></div>
             </div>
           </div>
+
+          {/* Progresso de cada peça (pra você e pra mandar à cliente) */}
+          {(()=>{const pg=progressoPedido(detail);
+            const mudar=(idx,k)=>{const atualizado={...detail,etapaItens:{...(detail.etapaItens||{}),[idx]:k}};setOrders(prev=>prev.map(o=>o.id===detail.id?atualizado:o));setDetail(atualizado);};
+            return(<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,padding:"12px 14px",marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:6}}>
+                <div style={{fontSize:13,fontWeight:700,color:C.cafe}}>🧶 Progresso das peças <span style={{fontWeight:400,fontSize:11,color:C.oliva}}>· {resumoEtapas(detail)}</span></div>
+                {detail.status!=="Cancelado"&&<Btn sm v="gold" onClick={()=>setProgImg(detail)}>📲 Enviar andamento à cliente</Btn>}
+              </div>
+              <PBar pct={pg}/>
+              <div style={{display:"flex",flexDirection:"column",gap:8,marginTop:10}}>
+                {itensDetail.map((it,idx)=>{const atual=etapaDaPeca(detail,idx);const det=[it.size&&it.size!=="—"?it.size:"",it.color&&it.color!=="—"?it.color:"",Number(it.qty||1)>1?`×${it.qty}`:""].filter(Boolean).join(" · ");
+                  return(<div key={idx} style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",padding:"6px 0",borderTop:idx?`1px dashed ${C.areia}`:"none"}}>
+                    <div style={{flex:"1 1 170px",minWidth:0}}><div style={{fontSize:12,fontWeight:700,color:C.cafe}}>{it.product||"Peça"}</div>{det&&<div style={{fontSize:10,color:C.oliva}}>{det}</div>}</div>
+                    <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                      {ETAPAS_PECA.map(e=>(<button key={e.k} onClick={()=>mudar(idx,e.k)} style={{fontSize:11,padding:"5px 9px",borderRadius:14,cursor:"pointer",border:`1.5px solid ${atual===e.k?C.cafe:C.areia}`,background:atual===e.k?C.cafe:"#fff",color:atual===e.k?"#fff":C.cafe,fontWeight:atual===e.k?700:400}}>{e.ic} {e.l}</button>))}
+                    </div>
+                  </div>);})}
+              </div>
+            </div>);})()}
 
           {itensDetail.map((item,idx)=>{
             const prod=products.find(p=>p.name===item.product);
@@ -4104,7 +4157,7 @@ const ParadasRapido = ({products,setProducts,onClose}) => {
   const semData=linhas.filter(l=>!l.e.prontaDesde).length;
   const paradas=linhas.filter(l=>l.d!=null&&l.d>=PARADA_DIAS);
   const pecasParadas=paradas.reduce((a,l)=>a+Number(l.p.stock||0),0);
-  const valorParado=paradas.reduce((a,l)=>a+Number(l.e.price||l.p.price||0)*Number(l.p.stock||0),0);
+  const valorParado=paradas.reduce((a,l)=>a+(kitModo(l.p)?kitValorUnid(l.p):Number(l.e.price||l.p.price||0))*Number(l.p.stock||0),0);
   const salvar=()=>{
     let n=0;
     setProducts(prev=>prev.map(x=>{const e=ed[x.id];if(!e)return x;
@@ -6792,6 +6845,157 @@ const HistoricoImagem=({cliente,orders,finance,onClose})=>{
         </div>
       </>}
     </Modal>);
+};
+
+// ─── PROGRESSO DAS PEÇAS DE UM PEDIDO ────────────────────────────────────────
+// Cada peça do pedido tem a sua etapa: aguardando início → em produção → pronta → entregue.
+const ETAPAS_PECA=[
+  {k:"aguardando",l:"Aguardando início",curto:"Aguardando",ic:"⏳",pct:0},
+  {k:"producao",l:"Em produção",curto:"Em produção",ic:"🧶",pct:45},
+  {k:"pronto",l:"Pronta",curto:"Pronta",ic:"✨",pct:85},
+  {k:"entregue",l:"Entregue",curto:"Entregue",ic:"💜",pct:100},
+];
+const itensDoPedido=(o)=>o.itens?.length>0?o.itens:[{product:o.product,color:o.color,size:o.size,qty:o.qty||1,price:o.price}];
+const etapaDaPeca=(o,idx)=>{const e=(o.etapaItens||{})[idx];if(e)return e;
+  // sem marcação: segue o status geral do pedido
+  if(["Enviado","Concluído"].includes(o.status))return "entregue";
+  if(o.status==="Pronto para envio")return "pronto";
+  if(["Materiais separados","Em produção","Finalização"].includes(o.status))return "producao";
+  return "aguardando";};
+const progressoPedido=(o)=>{const it=itensDoPedido(o);if(!it.length)return 0;
+  return Math.round(it.reduce((a,_,i)=>a+(ETAPAS_PECA.find(e=>e.k===etapaDaPeca(o,i))||ETAPAS_PECA[0]).pct,0)/it.length);};
+const resumoEtapas=(o)=>{const it=itensDoPedido(o);const c={};it.forEach((_,i)=>{const k=etapaDaPeca(o,i);c[k]=(c[k]||0)+1;});
+  const nome={aguardando:["aguardando início","aguardando início"],producao:["em produção","em produção"],pronto:["pronta","prontas"],entregue:["entregue","entregues"]};
+  return ["entregue","pronto","producao","aguardando"].filter(k=>c[k]).map(k=>`${c[k]} ${c[k]>1?nome[k][1]:nome[k][0]}`).join(" · ");};
+
+// Imagem para mandar à cliente (identidade do Artesanato)
+const desenharProgresso=async(o,products)=>{
+  const R={roxo:"#A563A2",marinho:"#23355A",lilas:"#D8B4CE",lilasClaro:"#F7EFF6",texto:"#0E0F40",cinza:"#8A8AA0"};
+  const FT="'Cormorant Garamond',Georgia,serif",FS="Poppins,Arial,sans-serif";
+  try{await Promise.all([document.fonts.load(`500 60px ${FT}`),document.fonts.load(`600 30px ${FS}`),document.fonts.load(`400 30px ${FS}`)]);}catch(e){}
+  const itens=itensDoPedido(o);
+  const W=1080,TOPO=430,ALT_IT=210,H=TOPO+itens.length*ALT_IT+170;
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;const x=cv.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);
+  x.fillStyle=R.lilasClaro;x.fillRect(0,0,W,300);
+  x.textAlign="center";
+  x.fillStyle=R.roxo;x.font=`500 22px ${FS}`;x.fillText("S I M A R A   L O B U I   ·   T R I C O T   A M O R   &   A R T E",W/2,70);
+  x.fillStyle=R.marinho;x.font=`500 64px ${FT}`;x.fillText(`Olá, ${(String(o.client||"").trim().split(/\s+/)[0])||""}!`,W/2,155);
+  x.font=`italic 500 40px ${FT}`;x.fillStyle=R.roxo;x.fillText("Acompanhe a sua encomenda",W/2,210);
+  x.font=`400 22px ${FS}`;x.fillStyle=R.cinza;x.fillText(`Pedido ${o.id}${o.dataCompra?` · feito em ${String(o.dataCompra).slice(8,10)}/${String(o.dataCompra).slice(5,7)}`:""}`,W/2,258);
+  // barra geral
+  const pg=progressoPedido(o);
+  x.textAlign="left";x.fillStyle=R.marinho;x.font=`600 24px ${FS}`;x.fillText("Andamento geral",80,350);
+  x.textAlign="right";x.fillStyle=R.roxo;x.fillText(`${pg}%`,W-80,350);
+  const rr=(X,Y,w,h,r)=>{x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath();};
+  x.fillStyle="#EFE6EE";rr(80,368,W-160,18,9);x.fill();
+  if(pg>0){x.fillStyle=R.roxo;rr(80,368,Math.max(18,(W-160)*pg/100),18,9);x.fill();}
+  // peças
+  const carregar=src=>new Promise(r=>{if(!src)return r(null);const im=new Image();im.onload=()=>r(im);im.onerror=()=>r(null);im.src=src;});
+  for(let i=0;i<itens.length;i++){
+    const it=itens[i],y0=TOPO+i*ALT_IT;
+    const prod=(products||[]).find(p=>p&&(p.id===it.productId||p.name===it.product));
+    x.fillStyle="#FBF8FB";rr(60,y0,W-120,ALT_IT-20,20);x.fill();
+    const im=await carregar(prod&&prod.photos&&prod.photos[0]);
+    if(im){x.save();rr(84,y0+24,110,110,14);x.clip();const s=Math.max(110/im.width,110/im.height);x.drawImage(im,84+(110-im.width*s)/2,y0+24+(110-im.height*s)/2,im.width*s,im.height*s);x.restore();}
+    else{x.fillStyle=R.lilas;rr(84,y0+24,110,110,14);x.fill();x.font=`50px ${FS}`;x.textAlign="center";x.fillStyle="#fff";x.fillText("🧶",139,y0+96);}
+    x.textAlign="left";x.fillStyle=R.marinho;x.font=`600 28px ${FS}`;
+    let nome=String(it.product||"Peça");while(x.measureText(nome).width>W-360&&nome.length>4)nome=nome.slice(0,-2);if(nome!==String(it.product||"Peça"))nome=nome.trim()+"…";
+    x.fillText(nome,220,y0+60);
+    const det=[it.size&&it.size!=="—"?it.size:"",it.color&&it.color!=="—"?it.color:"",Number(it.qty||1)>1?`${it.qty} unidades`:""].filter(Boolean).join(" · ");
+    x.font=`400 21px ${FS}`;x.fillStyle=R.cinza;if(det)x.fillText(det,220,y0+92);
+    // trilha das 4 etapas
+    const atual=ETAPAS_PECA.findIndex(e=>e.k===etapaDaPeca(o,i));
+    const xi=240,xf=W-150,yb=y0+140,passo=(xf-xi)/3;
+    x.strokeStyle="#E6D9E5";x.lineWidth=6;x.beginPath();x.moveTo(xi,yb);x.lineTo(xf,yb);x.stroke();
+    if(atual>0){x.strokeStyle=R.roxo;x.beginPath();x.moveTo(xi,yb);x.lineTo(xi+passo*atual,yb);x.stroke();}
+    ETAPAS_PECA.forEach((e,k)=>{const cx=xi+passo*k,feito=k<=atual;
+      x.beginPath();x.arc(cx,yb,k===atual?15:11,0,Math.PI*2);x.fillStyle=feito?R.roxo:"#fff";x.fill();x.lineWidth=3;x.strokeStyle=feito?R.roxo:"#D9C6D7";x.stroke();
+      x.textAlign="center";x.font=`${k===atual?600:400} 18px ${FS}`;x.fillStyle=k===atual?R.roxo:(feito?R.marinho:R.cinza);x.fillText(e.curto,cx,yb+38);});
+  }
+  x.textAlign="center";x.fillStyle=R.roxo;x.font=`italic 500 34px ${FT}`;x.fillText("Cada ponto feito à mão, com carinho ♡",W/2,H-90);
+  x.fillStyle=R.cinza;x.font=`400 20px ${FS}`;x.fillText("Qualquer dúvida, é só me chamar",W/2,H-52);
+  return cv;
+};
+
+// Página que a cliente abre pelo link (?acomp=TOKEN): mostra SÓ o pedido dela,
+// com o andamento de cada peça. Sem valores. O token é aleatório, então não dá
+// para "adivinhar" o pedido de outra pessoa trocando o número.
+const novoTokenAcomp=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4);
+const linkAcomp=(o)=>`${window.location.origin}/?acomp=${o.tokenAcomp}`;
+const AcompanhamentoPedido=({token,orders=[],products=[],config={}})=>{
+  const R={roxo:"#A563A2",marinho:"#23355A",lilas:"#D8B4CE",lilasClaro:"#F7EFF6",cinza:"#8A8AA0"};
+  const FM="'Romans Story','Cinzel','Cormorant Garamond',serif";
+  const [esperou,setEsperou]=useState(false);
+  useEffect(()=>{const t=setTimeout(()=>setEsperou(true),12000);return()=>clearTimeout(t);},[]);
+  const o=(orders||[]).find(x=>x&&x.tokenAcomp&&x.tokenAcomp===token);
+  const wrap=(filhos)=>(<div style={{minHeight:"100vh",background:R.lilasClaro,fontFamily:"Poppins,sans-serif",color:R.marinho,display:"flex",justifyContent:"center",padding:"24px 14px"}}>
+    <div style={{width:"100%",maxWidth:560}}>
+      <div style={{textAlign:"center",marginBottom:18}}>
+        {config.logoMarca?<img src={config.logoMarca} alt="Simara Lobui" style={{maxHeight:70,maxWidth:220,mixBlendMode:"multiply"}}/>:<div style={{fontFamily:FM,fontSize:22,letterSpacing:"0.08em"}}>SIMARA LOBUI</div>}
+        <div style={{fontSize:10,letterSpacing:"4px",color:R.roxo,textTransform:"uppercase",marginTop:4}}>Tricot Amor & Arte</div>
+      </div>
+      {filhos}
+      {config.whatsapp&&<div style={{textAlign:"center",marginTop:18}}><button onClick={()=>waAbrirUrl(`https://wa.me/${config.whatsapp}?text=${encodeURIComponent(o?`Oi, Simara! Sobre o meu pedido ${o.id} 💜`:"Oi, Simara! 💜")}`)} style={{background:R.roxo,color:"#fff",border:"none",borderRadius:24,padding:"12px 24px",fontSize:13,fontWeight:600,cursor:"pointer"}}>💬 Falar comigo no WhatsApp</button></div>}
+    </div></div>);
+  if(!o)return wrap(<div style={{background:"#fff",borderRadius:18,padding:"36px 22px",textAlign:"center",color:R.cinza,fontSize:14}}>{esperou?"Não encontrei este pedido. Confira o link ou me chame no WhatsApp 💜":"Carregando o seu pedido…"}</div>);
+  const itens=itensDoPedido(o),pg=progressoPedido(o);
+  const cancelado=o.status==="Cancelado";
+  const dt=(d)=>d?`${String(d).slice(8,10)}/${String(d).slice(5,7)}`:"";
+  return wrap(<>
+    <div style={{background:"#fff",borderRadius:18,padding:"22px 20px",textAlign:"center",marginBottom:12}}>
+      <div style={{fontFamily:"'Cormorant Garamond',serif",fontSize:34,fontWeight:500}}>Olá, {String(o.client||"").trim().split(/\s+/)[0]}!</div>
+      <div style={{fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:22,color:R.roxo}}>Acompanhe a sua encomenda</div>
+      <div style={{fontSize:12,color:R.cinza,marginTop:6}}>Pedido <b style={{color:R.marinho}}>{o.id}</b>{o.dataCompra?` · feito em ${dt(o.dataCompra)}`:""}{o.delivery&&!cancelado?` · previsão ${dt(o.delivery)}`:""}</div>
+      {cancelado?<div style={{marginTop:14,fontSize:13,color:"#B0453F",fontWeight:600}}>Este pedido foi cancelado.</div>:<div style={{marginTop:16,textAlign:"left"}}>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:13,fontWeight:600,marginBottom:6}}><span>Andamento geral</span><span style={{color:R.roxo}}>{pg}%</span></div>
+        <div style={{height:10,borderRadius:6,background:"#EFE6EE",overflow:"hidden"}}><div style={{height:"100%",width:`${pg}%`,background:R.roxo,borderRadius:6,transition:"width 0.6s"}}/></div>
+        <div style={{fontSize:11,color:R.cinza,marginTop:6}}>{resumoEtapas(o)}</div>
+      </div>}
+    </div>
+    {!cancelado&&itens.map((it,i)=>{const atual=ETAPAS_PECA.findIndex(e=>e.k===etapaDaPeca(o,i));
+      const prod=(products||[]).find(p=>p&&(p.id===it.productId||p.name===it.product));const foto=prod&&prod.photos&&prod.photos[0];
+      const det=[it.size&&it.size!=="—"?it.size:"",it.color&&it.color!=="—"?it.color:"",Number(it.qty||1)>1?`${it.qty} unidades`:""].filter(Boolean).join(" · ");
+      return(<div key={i} style={{background:"#fff",borderRadius:16,padding:"14px 16px",marginBottom:10}}>
+        <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}>
+          <div style={{width:64,height:64,borderRadius:12,overflow:"hidden",background:R.lilas,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28}}>{foto?<img src={foto} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🧶"}</div>
+          <div style={{minWidth:0}}><div style={{fontSize:15,fontWeight:600}}>{it.product||"Peça"}</div>{det&&<div style={{fontSize:12,color:R.cinza}}>{det}</div>}</div>
+        </div>
+        <div style={{position:"relative",display:"flex",justifyContent:"space-between",padding:"0 6px"}}>
+          <div style={{position:"absolute",left:"12%",right:"12%",top:9,height:4,background:"#E6D9E5",borderRadius:2}}/>
+          <div style={{position:"absolute",left:"12%",top:9,height:4,width:`${76*atual/3}%`,background:R.roxo,borderRadius:2}}/>
+          {ETAPAS_PECA.map((e,k)=>(<div key={e.k} style={{position:"relative",flex:1,textAlign:"center"}}>
+            <div style={{width:k===atual?22:16,height:k===atual?22:16,margin:k===atual?"0 auto":"3px auto",borderRadius:"50%",background:k<=atual?R.roxo:"#fff",border:`3px solid ${k<=atual?R.roxo:"#D9C6D7"}`,boxSizing:"border-box"}}/>
+            <div style={{fontSize:10.5,marginTop:6,fontWeight:k===atual?700:400,color:k===atual?R.roxo:(k<atual?R.marinho:R.cinza)}}>{e.curto}</div></div>))}
+        </div>
+      </div>);})}
+    <div style={{textAlign:"center",fontFamily:"'Cormorant Garamond',serif",fontStyle:"italic",fontSize:18,color:R.roxo,marginTop:14}}>Cada ponto feito à mão, com carinho ♡</div>
+  </>);
+};
+
+const ProgressoImagem=({o:o0,products,onClose,setOrders})=>{
+  // garante o link de acompanhamento do pedido (criado na 1ª vez que você envia)
+  const [o]=useState(()=>o0.tokenAcomp?o0:{...o0,tokenAcomp:novoTokenAcomp()});
+  useEffect(()=>{if(!o0.tokenAcomp&&setOrders)setOrders(prev=>prev.map(x=>x.id===o.id?{...x,tokenAcomp:o.tokenAcomp}:x));},[]);
+  const [img,setImg]=useState(null);
+  useEffect(()=>{let vivo=true;desenharProgresso(o,products).then(cv=>cv.toBlob(b=>{if(vivo)setImg({url:URL.createObjectURL(b),blob:b});},"image/png"));return()=>{vivo=false;};},[]);
+  const nomeArq=`andamento-${String(o.id).toLowerCase()}.png`;
+  const texto=`Oi, ${(String(o.client||"").trim().split(/\s+/)[0])||""}! Passando pra te contar como está a sua encomenda 💜\n\nPedido ${o.id}: ${resumoEtapas(o)}.\n\nVocê pode acompanhar por aqui sempre que quiser: ${linkAcomp(o)}`;
+  const baixar=()=>{if(!img)return;const a=document.createElement("a");a.href=img.url;a.download=nomeArq;a.click();};
+  const compartilhar=async()=>{
+    if(!img)return;
+    try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:texto});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    baixar();waAbrirUrl(`https://wa.me/${String(o.phone||"").replace(/\D/g,"")}?text=${encodeURIComponent(texto)}`);showSavedGlobal("Imagem baixada — anexe na conversa do WhatsApp.");
+  };
+  return(<Modal title={`📲 Andamento para ${o.client||"a cliente"}`} onClose={onClose} wide>
+    {img?<img src={img.url} alt="Andamento da encomenda" style={{width:"100%",maxWidth:460,display:"block",margin:"0 auto",border:`1px solid ${C.areia}`,borderRadius:8}}/>:<div style={{padding:20,textAlign:"center",color:C.oliva}}>Gerando imagem...</div>}
+    <div style={{fontSize:12,color:C.oliva,marginTop:10,background:C.linho,borderRadius:6,padding:"8px 10px",whiteSpace:"pre-line"}}>Mensagem que vai junto:<br/><i>{texto}</i></div>
+    <div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap",fontSize:11}}>
+      <Btn sm v="ghost" onClick={()=>{try{navigator.clipboard.writeText(linkAcomp(o));showSavedGlobal("Link do pedido copiado!");}catch(e){prompt("Copie o link:",linkAcomp(o));}}}>🔗 Copiar só o link</Btn>
+      <Btn sm v="ghost" onClick={()=>window.open(linkAcomp(o),"_blank")}>👁️ Ver como a cliente vê</Btn>
+    </div>
+    <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"flex-end",flexWrap:"wrap"}}><Btn v="ghost" onClick={onClose}>Fechar</Btn><Btn v="ghost" onClick={baixar}>⬇️ Baixar</Btn><Btn onClick={compartilhar}>📲 Enviar no WhatsApp</Btn></div>
+  </Modal>);
 };
 
 // ═══ RESUMO DE PEDIDOS (Financeiro): vendas x pago x saldo, por cliente e por frente ═══
@@ -15759,7 +15963,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const destaques=pubProd.filter(p=>p.destaque).slice(0,6);
   const prontas=pubProd.filter(p=>p.type==="pronta"&&p.stock>0);
   const encomendas=pubProd.filter(p=>p.type==="encomenda");
-  const esgotada=p=>p.type==="pronta"&&!((Number(p.stock)||0)>0);
+  const esgotada=p=>p.type==="pronta"&&!((Number(p.stock)||0)>=(kitModo(p)?kitMenor(p):1));
   const disponivel=p=>!esgotada(p);
   // Peças em promoção (campanha ativa e marcada para aparecer na loja), igual aos Destaques
   const emPromo=pubProd.filter(p=>disponivel(p)&&promoDoProduto(promocoes,p.id));
@@ -15874,6 +16078,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
 
   const dispInfo=(p)=>{
     if(esgotada(p))return{t:"Esgotada",c:"#8A7D72",bg:"#F1ECEC"};
+    if(kitModo(p))return{t:`Pronta entrega · ${Number(p.stock)||0} unid.`,c:P.marinho,bg:"#E9ECF4"};
     if(p.type==="pronta"){const n=Number(p.stock)||0;return n<=2?{t:`Pronta entrega · últim${n>1?"as":"a"} ${n}`,c:"#B0453F",bg:"#FBEDEC"}:{t:"Pronta entrega",c:P.marinho,bg:"#E9ECF4"};}
     return{t:"Sob encomenda",c:P.roxo,bg:P.lilasClaro};
   };
@@ -16306,7 +16511,7 @@ const PainelArtesanato=({products=[],orders=[],clients=[],setClients,setOrders,p
   const paradas=comDias.filter(x=>x.d!=null&&x.d>=PARADA_DIAS).sort((a,b)=>b.d-a.d);
   const semData=comDias.filter(x=>x.d==null);
   const pecas=(l)=>l.reduce((a,x)=>a+Number(x.p.stock||0),0);
-  const valorParado=paradas.reduce((a,x)=>a+_precoProd(x.p)*Number(x.p.stock||0),0);
+  const valorParado=paradas.reduce((a,x)=>a+(kitModo(x.p)?kitValorUnid(x.p):_precoProd(x.p))*Number(x.p.stock||0),0);
   const vendasMes=orders.filter(o=>o&&String(o.dataCompra||"").startsWith(mes)&&o.status!=="Cancelado");
   const totalMes=vendasMes.reduce((a,o)=>a+Number(o.precoFinal||o.price||0),0);
   const comCupom=vendasMes.filter(o=>o.cupom).length;
@@ -16588,7 +16793,7 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
             </div>}
             {produto.tamanhos?.length>0&&<><Divider label="Tamanho"/>
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
-                {produto.tamanhos.map(t=>{const vt=produto.valorPorTamanho?.find(v=>v.tamanho===t);const semT=evUsa(produto)&&evDisp(produto,t,sel.cor)<=0;return(
+                {produto.tamanhos.map(t=>{const vt=produto.valorPorTamanho?.find(v=>v.tamanho===t);const semT=(evUsa(produto)&&evDisp(produto,t,sel.cor)<=0)||(kitModo(produto)&&!kitCabe(produto,t));return(
                   <button key={t} disabled={semT} title={semT?"Sem estoque":""} onClick={()=>setSel(s=>({...s,tamanho:t}))} style={{opacity:semT?0.4:1,textDecoration:semT?"line-through":"none",cursor:semT?"not-allowed":"pointer",padding:"8px 14px",borderRadius:4,border:`2px solid ${sel.tamanho===t?C.cafe:C.areia}`,background:sel.tamanho===t?C.cafe:"transparent",color:sel.tamanho===t?"#fff":C.cafe,fontSize:13,fontWeight:700,cursor:"pointer"}}>{t}{vt?` — ${fmtBRL(vt.preco)}`:""}</button>
                 );})}
               </div>
@@ -16603,7 +16808,8 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
             </>}
             {evUsa(produto)&&(()=>{const precisaT=(produto.tamanhos||[]).length>0,precisaC=(produto.cores||[]).length>0;const escolheu=(!precisaT||sel.tamanho)&&(!precisaC||sel.cor);const n=evDisp(produto,sel.tamanho,sel.cor);
               return <div style={{fontSize:12,marginBottom:10,fontWeight:600,color:n>0?"#2E6B2E":C.vermelho}}>{escolheu?(n>0?`✓ ${n} disponível${n>1?"is":""} à pronta entrega`:"Esta combinação está sem estoque — escolha outra ou fale comigo para encomendar"):`Escolha ${precisaT&&!sel.tamanho?"o tamanho":""}${precisaT&&!sel.tamanho&&precisaC&&!sel.cor?" e ":""}${precisaC&&!sel.cor?"a cor":""} para ver a disponibilidade`}</div>;})()}
-            <Btn full onClick={()=>setStep("dados")} disabled={(produto.tamanhos?.length>0&&!sel.tamanho)||(evUsa(produto)&&(((produto.cores||[]).length>0&&!sel.cor)||evDisp(produto,sel.tamanho,sel.cor)<=0))}>Continuar →</Btn>
+            {kitModo(produto)&&<div style={{fontSize:12,marginBottom:10,fontWeight:600,color:"#2E6B2E"}}>{sel.tamanho?(kitCabe(produto,sel.tamanho)?`✓ Disponível à pronta entrega (${kitUnid(sel.tamanho)} unidades)`:"Este kit é maior do que o que tenho agora — escolha um menor ou fale comigo"):`Tenho ${Number(produto.stock)||0} unidades à pronta entrega — escolha o kit`}</div>}
+            <Btn full onClick={()=>setStep("dados")} disabled={(produto.tamanhos?.length>0&&!sel.tamanho)||(kitModo(produto)&&!kitCabe(produto,sel.tamanho))||(evUsa(produto)&&(((produto.cores||[]).length>0&&!sel.cor)||evDisp(produto,sel.tamanho,sel.cor)<=0))}>Continuar →</Btn>
           </>}
 
           {step==="dados"&&<>
@@ -18012,7 +18218,9 @@ const Orcamentos = ({orcamentos=[],setOrcamentos,clients=[],setClients,setConsul
 
 
 function App() {
-  const isLoja = typeof window!=="undefined" && new URLSearchParams(window.location.search).get("loja")==="1";
+  const acompToken = typeof window!=="undefined" ? new URLSearchParams(window.location.search).get("acomp") : null;
+  // a página de acompanhamento da cliente conta como "loja": nada de rotinas de administração no aparelho dela
+  const isLoja = typeof window!=="undefined" && (new URLSearchParams(window.location.search).get("loja")==="1" || !!acompToken);
   const [view,setView]=useState("dashboard");
   const [menuOpen,setMenuOpen]=useState(false);
   const [fichaModal,setFichaModal]=useState(null);
@@ -18275,6 +18483,7 @@ function App() {
   const [title,subtitle]=TITLES[view]||["",""];
 
   // Modo loja: só mostra o catálogo público
+  if(acompToken)return <div><GS/><AcompanhamentoPedido token={acompToken} orders={orders} products={products} config={config}/></div>;
   if(isLoja){
     return <div><GS/><SitePublico products={products} banners={banners} depoimentos={depoimentos} categories={categories} config={config} contas={contas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients} promocoes={promocoes}/></div>;
   }
