@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v178 · 2026-12-08 painel-artesanato";
+const APP_BUILD = "v180 · 2026-12-08 secao-promocoes";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1278,7 +1278,8 @@ const mesHoje=()=>today.slice(0,7);
 const diasParada=(p)=>{
   if(!p||p.type!=="pronta"||!(Number(p.stock)>0)||!p.prontaDesde)return null;
   const d=new Date(String(p.prontaDesde).slice(0,7)+"-01T12:00:00");
-  return isNaN(d)?null:Math.max(0,Math.floor((Date.now()-d.getTime())/86400000));
+  if(isNaN(d)||d.getFullYear()<2000)return null;
+  return Math.max(0,Math.floor((Date.now()-d.getTime())/86400000));
 };
 const tempoParadaTxt=(dias)=>{
   if(dias==null)return "";
@@ -2636,7 +2637,7 @@ const Products = ({products,setProducts,categories,subcategories,config,stockSup
               <div style={{fontSize:10,color:C.oliva,marginTop:6}}>Os tamanhos e cores vêm dos campos “Tamanhos” e “Cores” do cadastro. Combinação com 0 aparece como indisponível na loja.</div>
             </div>}
             {form.type==="pronta"&&<div>
-              <Inp label="Pronta desde (mês/ano)" type="month" value={form.prontaDesde||""} onChange={v=>setForm(f=>({...f,prontaDesde:v}))}/>
+              <MesAnoInput label="Pronta desde (mês/ano)" value={form.prontaDesde||""} onChange={v=>setForm(f=>({...f,prontaDesde:v}))}/>
               {(()=>{const d=diasParada({...form,stock:evUsa(form)?evTotal(form):form.stock});return d!=null&&<div style={{fontSize:11,marginTop:4,fontWeight:600,color:d>=PARADA_DIAS?C.vermelho:C.oliva}}>{d>=PARADA_DIAS?"⏳ Parada há ":"Pronta há "}{tempoParadaTxt(d)}</div>;})()}
             </div>}
             <div style={{gridColumn:"1/-1"}}><Inp label="Descrição" value={form.desc} onChange={v=>setForm(f=>({...f,desc:v}))} rows={2}/></div>
@@ -4054,6 +4055,26 @@ const StockSup = ({stockSup,setStockSup}) => {
   );
 };
 
+// Mês + ano em duas listas (digitar data no campo "month" do navegador era ruim:
+// um ano pela metade virava "0002")
+const MESES_CURTOS=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const MesAnoInput=({value,onChange,label})=>{
+  const [y0,m0]=String(value||"").split("-");
+  const [ano,setAno]=useState(y0||""),[mes,setMes]=useState(m0||"");
+  useEffect(()=>{const [y,m]=String(value||"").split("-");setAno(y||"");setMes(m||"");},[value]);
+  const anoAtual=new Date().getFullYear();
+  const anos=[];for(let a=anoAtual;a>=2015;a--)anos.push(String(a));
+  const muda=(m,a)=>{setMes(m);setAno(a);if(m&&a){const v=`${a}-${m}`;onChange(v>mesHoje()?mesHoje():v);}else if(!m&&!a)onChange("");};
+  const sel={padding:"6px 6px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:12,color:C.cafe,background:C.branco,minWidth:0,flex:1};
+  return(<div style={{display:"flex",flexDirection:"column",gap:4}}>
+    {label&&<label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase"}}>{label}</label>}
+    <div style={{display:"flex",gap:4}}>
+      <select aria-label="Mês" value={mes} onChange={e=>muda(e.target.value,ano)} style={sel}><option value="">mês</option>{MESES_CURTOS.map((n,i)=><option key={n} value={String(i+1).padStart(2,"0")}>{n}</option>)}</select>
+      <select aria-label="Ano" value={ano} onChange={e=>muda(mes,e.target.value)} style={sel}><option value="">ano</option>{anos.map(a=><option key={a} value={a}>{a}</option>)}</select>
+    </div>
+  </div>);
+};
+
 // Lista rápida: todas as peças prontas com estoque, para preencher de uma vez
 // desde quando estão prontas e quanto custaram.
 const ParadasRapido = ({products,setProducts,onClose}) => {
@@ -4106,7 +4127,7 @@ const ParadasRapido = ({products,setProducts,onClose}) => {
                   {preco>0&&custo>0&&<div style={{fontSize:10,color:C.oliva}}>Sobra por peça: <b style={{color:preco-custo>0?C.verde:C.vermelho}}>{fmtBRL(preco-custo)}</b> ({Math.round((preco-custo)/preco*100)}%)</div>}
                 </div>
               </div>
-              <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Pronta desde<input type="month" value={e.prontaDesde} max={mesHoje()} onChange={ev=>E(p.id,"prontaDesde",ev.target.value)} style={inp}/></label>
+              <div><div style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px",marginBottom:2}}>Pronta desde</div><MesAnoInput value={e.prontaDesde} onChange={v=>E(p.id,"prontaDesde",v)}/></div>
               <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Custo R$<input type="number" value={e.cost} onChange={ev=>E(p.id,"cost",ev.target.value)} style={inp}/></label>
               <label style={{fontSize:9,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px"}}>Preço R$<input type="number" value={e.price} onChange={ev=>E(p.id,"price",ev.target.value)} style={inp}/></label>
             </div>
@@ -15698,7 +15719,8 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const [paraCli,setParaCli]=useState("");
   const [paraTel,setParaTel]=useState("");
   // vindo do Painel: abre o "Montar catálogo" já com as peças marcadas
-  useEffect(()=>{if(selecaoPreset&&selecaoPreset.length){setMontar(true);setSelec(selecaoPreset);if(onSelecaoUsada)onSelecaoUsada();}},[selecaoPreset]);
+  const [vindoPainel,setVindoPainel]=useState(false);
+  useEffect(()=>{if(selecaoPreset&&selecaoPreset.length){setMontar(true);setSelec(selecaoPreset);setVindoPainel(true);if(onSelecaoUsada)onSelecaoUsada();}},[selecaoPreset]);
 
   // Link direto de um produto (ex: ?loja=1&produto=ID) — ao clicar, a cliente já
   // cai direto na ficha do produto, sem precisar navegar pela loja toda.
@@ -15722,6 +15744,9 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
   const encomendas=pubProd.filter(p=>p.type==="encomenda");
   const esgotada=p=>p.type==="pronta"&&!((Number(p.stock)||0)>0);
   const disponivel=p=>!esgotada(p);
+  // Peças em promoção (campanha ativa e marcada para aparecer na loja), igual aos Destaques
+  const emPromo=pubProd.filter(p=>disponivel(p)&&promoDoProduto(promocoes,p.id));
+  const campanhasLoja=(promocoes||[]).filter(pr=>promoStatus(pr)==="ativa"&&pr.mostrarNaLoja!==false&&emPromo.some(p=>(pr.produtos||[]).includes(p.id)));
   const prodSelecionados=selIds.map(id=>products.find(x=>String(x.id)===id)).filter(Boolean);
   const alternarSel=(p)=>setSelec(l=>l.includes(p.id)?l.filter(x=>x!==p.id):[...l,p.id]);
   const linkSel=()=>`${window.location.origin}/?loja=1&sel=${selec.map(encodeURIComponent).join(",")}${paraCli.trim()?`&para=${encodeURIComponent(paraCli.trim())}`:""}`;
@@ -15849,7 +15874,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <span style={{fontSize:17,fontFamily:"'Cormorant Garamond',serif",color:P.roxo,fontWeight:700,whiteSpace:"nowrap"}}>{preco(p)}</span>
           <span style={{fontSize:9,fontWeight:600,letterSpacing:"0.5px",color:d.c,background:d.bg,borderRadius:12,padding:"3px 8px",whiteSpace:"nowrap"}}>{d.t}</span>
         </div>
-        {(()=>{const pr=promoDoProduto(promocoes,p.id);return pr&&!esgotada(p)?<div style={{fontSize:10,fontWeight:700,color:"#fff",background:P.roxo,borderRadius:8,padding:"4px 8px",textAlign:"center",letterSpacing:"0.3px"}}>🏷️ {pr.pct}% OFF com o cupom {pr.codigo}{pr.ate?` · até ${promoDataCurta(pr.ate)}`:""}</div>:null;})()}
+        {(()=>{const pr=promoDoProduto(promocoes,p.id);return pr&&!esgotada(p)?<div style={{fontSize:10,fontWeight:700,color:"#fff",background:P.roxo,borderRadius:8,padding:"4px 8px",textAlign:"center",letterSpacing:"0.3px"}}>🏷️ {pr.pct}% OFF{_precoProd(p)>0?`: ${(p.valorPorTamanho||[]).length>1?"a partir de ":""}${fmtBRL(_precoProd(p)*(1-Number(pr.pct)/100))}`:""} com o cupom {pr.codigo}{pr.ate?` · até ${promoDataCurta(pr.ate)}`:""}</div>:null;})()}
         {!montar&&<button onClick={e=>{e.stopPropagation();setCompraModal(p);}} style={{marginTop:2,width:"100%",background:esgotada(p)?"transparent":P.roxo,color:esgotada(p)?P.marinho:"#fff",border:esgotada(p)?`1.5px solid ${P.lilas}`:"none",borderRadius:22,padding:"8px 10px",fontSize:11,fontWeight:600,cursor:"pointer",letterSpacing:"1px"}}>{esgotada(p)?"Ver detalhes":"🛍️ Comprar"}</button>}
       </div>
     </div>
@@ -15892,7 +15917,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           </div>
         </div>
         {!curado&&<div className="nav-secoes" style={{display:"flex",gap:20,flexWrap:"wrap"}}>
-          {[["inicio","Início"],["destaques","Destaques"],["pronta","Pronta Entrega"],["encomenda","Sob Encomenda"]].map(([k,l])=>(
+          {[["inicio","Início"],...(emPromo.length?[["promocoes","Promoções"]]:[]),["destaques","Destaques"],["pronta","Pronta Entrega"],["encomenda","Sob Encomenda"]].map(([k,l])=>(
             <button key={k} className="nav-link" onClick={()=>{setSecao(k);document.getElementById(`sec-${k}`)?.scrollIntoView({behavior:"smooth"});}} style={{color:secao===k?P.roxo:P.marinho,fontWeight:secao===k?600:400,borderBottom:secao===k?`2px solid ${P.roxo}`:"none",paddingBottom:2}}>{l}</button>
           ))}
         </div>}
@@ -15905,6 +15930,10 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
           <span style={{fontSize:12,color:P.texto}}>Esta é a prévia da sua loja. Quer mandar só algumas peças para uma cliente?</span>
           <button onClick={()=>{setMontar(true);setSelec(pubProd.filter(disponivel).map(x=>x.id));}} style={{background:P.roxo,color:"#fff",border:"none",borderRadius:20,padding:"8px 16px",fontSize:12,fontWeight:600,cursor:"pointer"}}>📤 Montar catálogo para cliente</button>
         </div>:<div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {vindoPainel&&<div style={{background:P.lilasClaro,borderRadius:8,padding:"8px 12px",fontSize:12,color:P.texto,lineHeight:1.5,display:"flex",gap:8,alignItems:"flex-start"}}>
+            <span style={{flex:1}}>📣 <b>Peças paradas já marcadas.</b> Escolha como divulgar: <b>Enviar no WhatsApp com fotos</b> (uma arte por peça, para uma cliente ou para você repassar nos grupos), <b>Imagem-resumo</b> (uma imagem só com todas, boa para stories e status) ou <b>Copiar link</b> (página só com essas peças, para colar na mensagem dos grupos).</span>
+            <button onClick={()=>setVindoPainel(false)} style={{background:"none",border:"none",color:P.texto,cursor:"pointer",fontSize:14}}>✕</button>
+          </div>}
           <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
             <b style={{fontSize:13,color:P.texto,marginRight:4}}>{selec.length} peça{selec.length!==1?"s":""} selecionada{selec.length!==1?"s":""}</b>
             {[["✓ Todas disponíveis",()=>setSelec(pubProd.filter(disponivel).map(x=>x.id))],["Pronta entrega",()=>setSelec(pubProd.filter(x=>x.type==="pronta"&&disponivel(x)).map(x=>x.id))],["Sob encomenda",()=>setSelec(encomendas.map(x=>x.id))],["Limpar",()=>setSelec([])]].map(([l,fn])=>
@@ -15919,7 +15948,7 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
             <button disabled={!selec.length||enviando} onClick={baixarImagemSel} style={{background:"transparent",border:`1.5px solid ${P.lilas}`,color:P.texto,borderRadius:20,padding:"7px 12px",fontSize:12,fontWeight:600,cursor:selec.length?"pointer":"not-allowed"}}title="Uma imagem só, com todas as peças selecionadas">🖼️ Imagem-resumo</button>
             <button disabled={!selec.length} onClick={()=>{const l=linkSel();try{navigator.clipboard.writeText(l);showSavedGlobal("Link das peças copiado!");}catch(e){prompt("Copie o link:",l);}}} style={{background:"transparent",border:`1.5px solid ${P.roxo}`,color:P.roxo,borderRadius:20,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:selec.length?"pointer":"not-allowed"}}>🔗 Copiar link</button>
             {selec.length>0&&<button onClick={()=>window.open(linkSel(),"_blank")} style={{background:"transparent",border:"none",color:P.oliva,fontSize:11,textDecoration:"underline",cursor:"pointer"}}>ver como a cliente vê</button>}
-            <button onClick={()=>{setMontar(false);setSelec([]);}} style={{background:"transparent",border:"none",color:P.texto,fontSize:12,cursor:"pointer",marginLeft:"auto"}}>✕ Fechar</button>
+            <button onClick={()=>{setMontar(false);setSelec([]);setVindoPainel(false);}} style={{background:"transparent",border:"none",color:P.texto,fontSize:12,cursor:"pointer",marginLeft:"auto"}}>✕ Fechar</button>
           </div>
         </div>}
       </div>}
@@ -16029,6 +16058,22 @@ const SitePublico = ({products=[],banners=[],depoimentos=[],categories=[],config
       </div>
 
       </div>
+
+      {/* PROMOÇÕES — mesmo estilo dos Destaques; só aparece com campanha ativa */}
+      {emPromo.length>0&&<div id="sec-promocoes" style={{background:P.branco,padding:"60px 24px 30px"}}>
+        <div style={{textAlign:"center",marginBottom:28}}>
+          <div style={{fontSize:9,color:P.roxo,letterSpacing:"5px",textTransform:"uppercase",marginBottom:12,fontWeight:500}}>Preço especial ♡</div>
+          <h2 style={{fontFamily:FONTE_MARCA,letterSpacing:"0.04em",fontSize:"clamp(28px,4vw,42px)",fontWeight:400,color:P.marinho,marginBottom:16}}>Promoções</h2>
+          <div style={{width:32,height:1,background:P.roxo,margin:"0 auto 16px"}}/>
+          <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}}>
+            {campanhasLoja.map(pr=>(<div key={pr.id} style={{background:P.lilasClaro,color:P.marinho,borderRadius:20,padding:"6px 14px",fontSize:12,letterSpacing:"0.3px"}}>
+              <b style={{color:P.roxo}}>{pr.nome}</b> · {pr.pct}% OFF com o cupom <b>{pr.codigo}</b>{pr.ate?` · até ${promoDataCurta(pr.ate)}`:""}</div>))}
+          </div>
+        </div>
+        <div style={{maxWidth:1100,margin:"0 auto"}}>
+          <div className="cg-mobile">{emPromo.slice(0,8).map(p=><ProdCard key={p.id} p={p}/>)}</div>
+        </div>
+      </div>}
 
       {/* DESTAQUES DO ATELIÊ */}
       <div id="sec-destaques" style={{background:P.branco,padding:"60px 24px"}}>
