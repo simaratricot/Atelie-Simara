@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v185 · 2026-12-09 link-acompanhamento";
+const APP_BUILD = "v187 · 2026-12-09 contrato-base";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1178,8 +1178,8 @@ const Divider = ({label}) => (
   </div>
 );
 
-const Modal = ({title,onClose,children,wide}) => (
-  <div style={{position:"fixed",inset:0,background:"rgba(92,64,51,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200,padding:16,overflowY:"auto"}}>
+const Modal = ({title,onClose,children,wide,z}) => (
+  <div style={{position:"fixed",inset:0,background:"rgba(92,64,51,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:z||200,padding:16,overflowY:"auto"}}>
     <div style={{background:C.branco,border:`1px solid ${C.areia}`,borderRadius:8,width:"100%",maxWidth:wide?640:480,maxHeight:"92vh",overflowY:"auto",position:"relative",padding:24}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
         <h3 style={{fontSize:18}}>{title}</h3>
@@ -6987,10 +6987,12 @@ const ProgressoImagem=({o:o0,products,onClose,setOrders})=>{
     try{const f=new File([img.blob],nomeArq,{type:"image/png"});if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:texto});return;}}catch(e){if(e&&e.name==="AbortError")return;}
     baixar();waAbrirUrl(`https://wa.me/${String(o.phone||"").replace(/\D/g,"")}?text=${encodeURIComponent(texto)}`);showSavedGlobal("Imagem baixada — anexe na conversa do WhatsApp.");
   };
-  return(<Modal title={`📲 Andamento para ${o.client||"a cliente"}`} onClose={onClose} wide>
+  // fica POR CIMA da janela do pedido (antes abria escondida atrás dela)
+  return(<Modal title={`📲 Andamento para ${o.client||"a cliente"}`} onClose={onClose} wide z={260}>
     {img?<img src={img.url} alt="Andamento da encomenda" style={{width:"100%",maxWidth:460,display:"block",margin:"0 auto",border:`1px solid ${C.areia}`,borderRadius:8}}/>:<div style={{padding:20,textAlign:"center",color:C.oliva}}>Gerando imagem...</div>}
     <div style={{fontSize:12,color:C.oliva,marginTop:10,background:C.linho,borderRadius:6,padding:"8px 10px",whiteSpace:"pre-line"}}>Mensagem que vai junto:<br/><i>{texto}</i></div>
     <div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap",fontSize:11}}>
+      <Btn sm v="ghost" onClick={()=>{try{navigator.clipboard.writeText(texto);showSavedGlobal("Mensagem copiada!");}catch(e){prompt("Copie a mensagem:",texto);}}}>📋 Copiar mensagem</Btn>
       <Btn sm v="ghost" onClick={()=>{try{navigator.clipboard.writeText(linkAcomp(o));showSavedGlobal("Link do pedido copiado!");}catch(e){prompt("Copie o link:",linkAcomp(o));}}}>🔗 Copiar só o link</Btn>
       <Btn sm v="ghost" onClick={()=>window.open(linkAcomp(o),"_blank")}>👁️ Ver como a cliente vê</Btn>
     </div>
@@ -12950,7 +12952,101 @@ const parcelasPlano=(total,n,primeira,intervalo)=>{
     return{n:i+1,valor:v,venc:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
   });
 };
-const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config,projetosContinua=[],implantacoes=[]})=>{
+// ─── CONTRATO-BASE DA CONSULTORIA ────────────────────────────────────────────
+// Texto padrão (cláusulas gerais). Em cada pedido você preenche as partes e o ESCOPO
+// daquele cliente, que sai como "Anexo I — Escopo da contratação".
+// Campos variáveis no texto: {foro}. Linhas começando com "- " viram itens de lista.
+const CONTRATO_BASE_PADRAO=[
+ {t:"Do objeto do contrato",x:`A CONTRATADA prestará serviços de consultoria, assessoria, orientação, suporte e execução de atividades nas áreas comercial, administrativa, operacional e de gestão, de acordo com as necessidades e os objetivos apresentados pela CONTRATANTE.
+Os serviços poderão compreender, entre outras atividades:
+- Consultoria e diagnóstico de atividades empresariais;
+- Organização, estruturação e melhoria de processos e rotinas;
+- Planejamento e acompanhamento de atividades comerciais e administrativas;
+- Orientação e suporte à gestão;
+- Implantação, acompanhamento e treinamento de equipes;
+- Desenvolvimento e organização de materiais, documentos, manuais e procedimentos;
+- Apoio à utilização e melhoria funcional de sistemas e ferramentas de gestão;
+- Apresentações, capacitações e treinamentos;
+- Apoio comercial, atendimento e relacionamento com clientes;
+- Desenvolvimento de projetos e outras atividades relacionadas às áreas de atuação da CONTRATADA.
+A definição dos serviços efetivamente contratados, suas atividades, entregas, limites e condições será realizada individualmente, conforme a necessidade de cada contratação, mediante orçamento, proposta comercial ou descrição específica do objeto registrada no instrumento de contratação utilizado pelas partes.`},
+ {t:"Da contratação e definição do escopo",x:`Cada serviço, atendimento ou projeto será definido previamente entre as partes, considerando suas necessidades, objetivos, complexidade e resultados esperados.
+O escopo de cada contratação deverá apresentar, conforme aplicável:
+- Descrição dos serviços;
+- Atividades e entregas previstas;
+- Prazos e etapas de execução;
+- Modalidade de atendimento;
+- Responsabilidades de cada parte;
+- Condições comerciais e financeiras.
+A execução de atividades adicionais, alterações de escopo ou novas demandas dependerá de alinhamento e aprovação prévia entre as partes, podendo gerar novo orçamento ou contratação complementar.`},
+ {t:"Da remuneração e das condições de pagamento",x:`A remuneração da CONTRATADA será estabelecida de acordo com os serviços efetivamente contratados, considerando o escopo, a complexidade, o prazo, as entregas e as condições específicas de cada projeto ou atendimento.
+Os valores, a forma de pagamento e os respectivos vencimentos serão definidos individualmente em cada orçamento, proposta comercial ou instrumento de contratação aprovado pelas partes.
+Conforme a natureza do projeto, a contratação poderá ocorrer mediante pagamento por serviço ou projeto, por etapas de execução ou entregas, por atendimento ou atividade específica, por outra condição comercial previamente acordada ou sem remuneração financeira, quando essa condição for expressamente acordada e registrada no respectivo instrumento.
+Não haverá remuneração mensal fixa ou obrigação de contratação continuada, salvo quando expressamente estabelecida em contratação específica. Nenhum serviço será iniciado sem o prévio alinhamento e aceite das condições correspondentes.`},
+ {t:"Da modalidade e forma de execução",x:`Os serviços poderão ser realizados nas modalidades on-line, presencial ou híbrida, conforme as características, necessidades e abrangência de cada projeto.
+A modalidade será definida no respectivo orçamento ou instrumento de contratação. Datas, horários, reuniões, deslocamentos e disponibilidade necessária serão previamente alinhados entre as partes.`},
+ {t:"Das responsabilidades das partes",x:`São responsabilidades da CONTRATADA:
+- Executar os serviços conforme o escopo aprovado;
+- Cumprir os prazos e as condições previamente acordados;
+- Manter comunicação sobre o andamento das atividades;
+- Apresentar as entregas previstas na contratação;
+- Preservar a confidencialidade das informações recebidas;
+- Comunicar situações que possam impactar a execução do serviço.
+São responsabilidades da CONTRATANTE:
+- Fornecer informações, documentos e acessos necessários;
+- Disponibilizar pessoas responsáveis para alinhamentos e validações, quando necessário;
+- Analisar e aprovar as entregas dentro dos prazos acordados;
+- Efetuar os pagamentos conforme as condições contratadas;
+- Informar alterações, necessidades ou impedimentos que possam interferir no projeto.
+A CONTRATADA não será responsável por atrasos ou impedimentos decorrentes da ausência de informações, acessos, aprovações ou providências que sejam de responsabilidade da CONTRATANTE.`},
+ {t:"Da autonomia na prestação dos serviços",x:`A CONTRATADA executará os serviços com autonomia técnica e organizacional, observando o escopo, os prazos, as entregas e as condições estabelecidas para cada contratação.
+Não haverá controle de jornada ou exigência de disponibilidade permanente. Reuniões, atendimentos e atividades que dependam de interação entre as partes serão previamente alinhados.`},
+ {t:"Da confidencialidade e proteção de dados",x:`As partes comprometem-se a preservar o sigilo das informações comerciais, administrativas, operacionais, financeiras, estratégicas e demais dados aos quais tiverem acesso em razão da prestação dos serviços.
+As informações não poderão ser divulgadas ou utilizadas para finalidades diferentes da execução contratada, salvo mediante autorização da parte responsável ou por obrigação legal.
+As partes deverão observar a legislação aplicável à proteção de dados pessoais, especialmente a Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018), adotando cuidados compatíveis com suas responsabilidades. A obrigação de confidencialidade permanecerá válida mesmo após o encerramento deste contrato.`},
+ {t:"Do sigilo e cuidado com as informações",x:`As partes comprometem-se a manter em sigilo as informações, documentos e dados compartilhados durante a prestação dos serviços, utilizando-os exclusivamente para a finalidade contratada.
+A CONTRATADA compromete-se a não divulgar informações internas da CONTRATANTE sem autorização, bem como a adotar os cuidados necessários para preservar os documentos e dados recebidos.
+A CONTRATANTE também se compromete a respeitar e não divulgar materiais, métodos e documentos desenvolvidos pela CONTRATADA sem autorização.
+Esse compromisso permanece válido mesmo após o encerramento dos serviços.`},
+ {t:"Da propriedade intelectual e utilização dos materiais",x:`Os materiais, documentos, manuais, apresentações, planilhas, métodos, conteúdos e demais entregáveis desenvolvidos durante a prestação dos serviços terão sua titularidade e condições de utilização definidas conforme a natureza de cada projeto e o que for expressamente acordado entre as partes.
+A contratação deverá especificar, quando aplicável, os direitos de utilização, reprodução, alteração, distribuição e eventual transferência de titularidade dos materiais produzidos.
+Metodologias, conhecimentos, modelos, estruturas e materiais preexistentes de titularidade da CONTRATADA não serão automaticamente transferidos à CONTRATANTE em razão da contratação dos serviços.`},
+ {t:"Da vigência e rescisão",x:`O presente contrato terá início na data de sua assinatura e vigorará por prazo indeterminado, enquanto houver interesse das partes na manutenção da relação contratual.
+Qualquer uma das partes poderá solicitar o encerramento do contrato mediante comunicação por escrito.
+O encerramento não elimina as obrigações financeiras referentes aos serviços já executados ou às etapas contratadas e aprovadas. Projetos em andamento deverão ter sua situação avaliada entre as partes, considerando atividades realizadas, entregas concluídas, despesas assumidas e valores pendentes.
+O contrato poderá ser encerrado imediatamente em caso de descumprimento contratual relevante, mediante comunicação formal, observadas as obrigações já constituídas.`},
+ {t:"Das disposições gerais",x:`O presente instrumento estabelece as condições gerais da prestação de serviços entre as partes, não obrigando a CONTRATANTE a realizar contratações contínuas nem a CONTRATADA a manter disponibilidade exclusiva.
+Cada contratação específica será formalizada por meio de orçamento, proposta comercial ou documento equivalente, que, após aprovação, integrará o presente contrato para definição das condições daquele serviço.
+Qualquer alteração das condições gerais deste instrumento deverá ser formalizada por escrito e aceita pelas partes. A relação estabelecida tem natureza de prestação de serviços autônomos, sem exclusividade, observadas as condições efetivamente praticadas e a legislação aplicável.`},
+ {t:"Do foro",x:`Fica eleito o foro da comarca de {foro}, respeitadas as regras legais de competência, para dirimir eventuais controvérsias decorrentes deste contrato.`},
+];
+const contratoBaseAtual=(config)=>{const b=config&&config.consultoria&&config.consultoria.contratoBase;return Array.isArray(b)&&b.length?b:CONTRATO_BASE_PADRAO;};
+const _escH=(s)=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+// texto da cláusula → HTML (parágrafos e listas)
+const ctrTextoHtml=(txt,vars)=>{
+  const linhas=String(txt||"").replace(/\{(\w+)\}/g,(m,k)=>vars&&vars[k]?`\u0000${k}\u0000`:`\u0001${k}\u0001`).split("\n").map(l=>l.trim()).filter(Boolean);
+  let out="",lista=false;
+  const fmt=(l)=>_escH(l).replace(/\u0000(\w+)\u0000/g,(m,k)=>_escH(vars[k])).replace(/\u0001(\w+)\u0001/g,'<span class="falta">[a preencher]</span>');
+  linhas.forEach(l=>{const item=/^[-•]\s+/.test(l);
+    if(item&&!lista){out+="<ul>";lista=true;} if(!item&&lista){out+="</ul>";lista=false;}
+    out+=item?`<li>${fmt(l.replace(/^[-•]\s+/,""))}</li>`:`<p>${fmt(l)}</p>`;});
+  if(lista)out+="</ul>";
+  return out;
+};
+const ctrEnderecoCliente=(cli)=>{const e=(cli&&cli.enderecoEntrega)||{};const p=[e.endereco&&`${e.endereco}${e.numero?`, ${e.numero}`:""}${e.complemento?` - ${e.complemento}`:""}`,e.bairro,e.cidade&&`${e.cidade}${e.estado?`/${e.estado}`:""}`,e.cep&&`CEP ${e.cep}`].filter(Boolean);return p.join(", ")||(cli&&cli.city)||"";};
+// valores padrão do contrato de um pedido (o que já se sabe do cadastro)
+const ctrPadrao=(p,cli,configConsul)=>({
+  contratanteNome:(cli&&cli.empresa)||p.empresaTerceira||p.clienteNome||"",
+  contratanteDoc:(cli&&cli.cpfCnpj)||p.clienteCpfCnpj||"",
+  contratanteEndereco:ctrEnderecoCliente(cli),
+  representante:(cli&&cli.empresa)?p.clienteNome||"":"",
+  contratadaEndereco:(configConsul&&configConsul.enderecoContratada)||"",
+  servicos:p.servico?`${p.servico}${p.obs?` — ${p.obs}`:""}`:(p.obs||""),
+  entregas:"",prazos:"",modalidade:"",respContratada:"",respContratante:"",condicoesExtra:"",propriedade:"",obs:"",
+  foro:(configConsul&&configConsul.foroContrato)||"",cidade:(configConsul&&configConsul.cidadeContrato)||"",data:today,
+});
+
+const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config,setConfig,projetosContinua=[],implantacoes=[]})=>{
   const rotulos=pedidoRotulos(consultoria,projetosContinua,implantacoes);
   const [tab,setTab]=useState("pedidos");
   const [selId,setSelId]=useState(null);
@@ -13391,6 +13487,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
 
   const gerarContrato=(p,saida)=>{
     p=p||sel;if(!p)return;
+    if(!p.orcamento)return gerarContratoBase(p,saida);
     const cli=clients.find(c=>c.id===p.clientId)||{};
     const nC=numPedido(p.id);
     const isPorHora=p.tipoCobranca==="Por hora";
@@ -13434,6 +13531,73 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();setTimeout(()=>w.print(),600);}
   };
 
+  // ── CONTRATO (modelo-base + escopo do cliente) ──
+  const [ctrDraft,setCtrDraft]=useState(null);
+  const [baseEd,setBaseEd]=useState(null);
+  const ctrDoPedido=(p)=>{const cli=clients.find(c=>c.id===p.clientId)||{};return{...ctrPadrao(p,cli,configConsul),...(p.contrato||{})};};
+  const ctrCondicoes=(p)=>{
+    const l=[];const porHora=p.tipoCobranca==="Por hora"||["Por medição","Pacote de horas"].includes(p.tipo);
+    if(p.tipo)l.push(`Modalidade de contratação: ${p.tipo}${p.tipoCobranca?` (cobrança: ${p.tipoCobranca})`:""}.`);
+    if(porHora&&Number(p.valorHora)>0)l.push(`Valor por hora: ${fmtBRL(Number(p.valorHora))}.`);
+    if(Number(p.valor)>0&&!(porHora&&p.tipoCobranca!=="Pacote"))l.push(`Valor ${p.tipo==="Fixo mensal"?"mensal":"total"}: ${fmtBRL(Number(p.valor))}.`);
+    if(Number(p.horasContratadas)>0)l.push(`Horas contratadas: ${fmtHoras(Number(p.horasContratadas))}.`);
+    l.push(`Forma de pagamento: ${p.formaPag||"PIX"}${(!p.formaPag||p.formaPag==="PIX")?` — ${configConsul.pixNome||"Simara Ap. de Souza Lobui"}, chave ${configConsul.pixChave||"357.252.138.62"}`:""}.`);
+    if(p.tipo==="Fixo mensal"&&p.diaEmissao)l.push(`Vencimento: todo dia ${p.diaEmissao} de cada mês.`);
+    if(p.dataVencimento)l.push(`Vencimento: ${fmtDate(p.dataVencimento)}.`);
+    if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataFim?` · término: ${fmtDate(p.dataFim)}`:" · prazo indeterminado"}.`);
+    return l;
+  };
+  const ctrFaltando=(c)=>[["contratanteNome","nome/razão social da contratante"],["contratanteDoc","CPF/CNPJ da contratante"],["contratanteEndereco","endereço da contratante"],["contratadaEndereco","seu endereço"],["servicos","descrição dos serviços"],["entregas","atividades e entregas"],["modalidade","modalidade"],["foro","foro"],["cidade","cidade da assinatura"]].filter(([k])=>!String(c[k]||"").trim()).map(([,l])=>l);
+  const gerarContratoBase=(p,saida)=>{
+    const c=ctrDoPedido(p);const nC=numPedido(p.id);
+    const falta=(v)=>String(v||"").trim()?_escH(v):'<span class="falta">[a preencher]</span>';
+    const multi=(v)=>_escH(v).split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^[-•]\s+/.test(s)?`<li>${s.replace(/^[-•]\s+/,"")}</li>`:`<p>${s}</p>`).join("").replace(/(<li>.*?<\/li>)+/g,m=>`<ul>${m}</ul>`);
+    const dataExt=(()=>{const d=new Date(String(c.data||today)+"T12:00:00");return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"numeric",month:"long",year:"numeric"});})();
+    const base=contratoBaseAtual(config);
+    const vars={foro:c.foro};
+    const escopo=[["Descrição dos serviços",c.servicos],["Atividades e entregas previstas",c.entregas],["Prazos e etapas de execução",c.prazos],["Modalidade de atendimento",c.modalidade],["Responsabilidades específicas da CONTRATADA",c.respContratada],["Responsabilidades específicas da CONTRATANTE",c.respContratante],["Propriedade e utilização dos materiais",c.propriedade],["Observações",c.obs]];
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contrato — ${_escH(p.clienteNome)}</title><style>${docStyles}
+    p{font-size:13px;margin:0 0 8px;text-align:justify;} ul{margin:0 0 8px 0;padding-left:22px;font-size:13px;} li{margin-bottom:2px;}
+    .partes p{margin-bottom:10px;} .falta{background:#FFF1B8;color:#8A6D00;padding:0 3px;border-radius:2px;}
+    .anexo{margin-top:34px;border-top:2px solid #6C8271;padding-top:6px;page-break-before:always;}
+    .esc{margin-bottom:10px;} .esc b{display:block;color:#6C8271;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px;}
+    .local{margin-top:28px;font-size:13px;text-align:right;}
+    @media print{.falta{background:none;color:#000;}}</style></head><body>
+    <div class="hdr">
+      <div><div class="hdr-nome">SIMARA LOBUI</div><div class="hdr-sub">Consultoria Comercial e Administrativa</div></div>
+      <div class="hdr-doc"><b>CONTRATO DE PRESTAÇÃO DE SERVIÇOS</b><br>Nº ${nC}<br>Data: ${fmtDate(c.data||today)}</div>
+    </div>
+    <h2>Identificação das Partes</h2>
+    <div class="partes">
+    <p><b>CONTRATANTE:</b> ${falta(c.contratanteNome)}, inscrito(a) no CNPJ/CPF sob nº ${falta(c.contratanteDoc)}, com endereço em ${falta(c.contratanteEndereco)}${String(c.representante||"").trim()?`, neste ato representado(a) por ${_escH(c.representante)}`:""}, doravante denominado(a) CONTRATANTE.</p>
+    <p><b>CONTRATADA:</b> SIMARA APARECIDA DE SOUZA LOBUI, inscrita no Cadastro de Pessoas Físicas (CPF) sob nº ${_escH(configConsul.cpfContratada||"357.252.138-62")}, residente e domiciliada em ${falta(c.contratadaEndereco)}, doravante denominada simplesmente CONTRATADA.</p>
+    <p>As partes acima identificadas celebram o presente Contrato de Prestação de Serviços, mediante as seguintes cláusulas e condições:</p>
+    </div>
+    ${base.map((cl,i)=>`<h2>Cláusula ${i+1} — ${_escH(cl.t)}</h2>${ctrTextoHtml(cl.x,vars)}`).join("")}
+    <p style="margin-top:18px">E, por estarem de acordo, as partes firmam o presente instrumento${base.length?", juntamente com o Anexo I — Escopo da Contratação, que dele faz parte integrante":""}.</p>
+    <div class="local">${falta(c.cidade)}, ${dataExt}.</div>
+    <div class="ass">
+      <div class="ass-box">${_escH(c.contratanteNome||p.clienteNome)}${c.contratanteDoc?`<br>${_escH(c.contratanteDoc)}`:""}<br><b>CONTRATANTE</b></div>
+      <div class="ass-box">SIMARA APARECIDA DE SOUZA LOBUI<br><b>CONTRATADA</b></div>
+    </div>
+    <div class="anexo">
+      <div class="hdr" style="border-bottom:none;margin-bottom:6px"><div><div class="hdr-nome" style="font-size:17px">ANEXO I — ESCOPO DA CONTRATAÇÃO</div><div class="hdr-sub">Contrato Nº ${nC} · ${_escH(c.contratanteNome||p.clienteNome)}</div></div></div>
+      ${escopo.filter(([,v])=>String(v||"").trim()).map(([l,v])=>`<div class="esc"><b>${l}</b>${multi(v)}</div>`).join("")}
+      <div class="esc"><b>Condições comerciais e financeiras</b><ul>${ctrCondicoes(p).map(x=>`<li>${_escH(x)}</li>`).join("")}</ul>${String(c.condicoesExtra||"").trim()?multi(c.condicoesExtra):""}</div>
+      <div class="ass" style="margin-top:36px">
+        <div class="ass-box">CONTRATANTE</div><div class="ass-box">CONTRATADA</div>
+      </div>
+    </div>
+    ${rodapeDoc}</body></html>`;
+    if(saida==="pdf"||saida==="img"){prepararEnvio(html,saida,`Contrato ${nC} ${p.clienteNome}`,legendaArquivo(p,"contrato"),p);return;}
+    const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();setTimeout(()=>w.print(),600);}
+  };
+  const salvarCtr=(p,c)=>{
+    setConsultoria(prev=>prev.map(x=>x.id===p.id?{...x,contrato:c}:x));
+    // seu endereço, foro e cidade viram padrão para os próximos contratos
+    if(setConfig&&(c.contratadaEndereco||c.foro||c.cidade))setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||configConsul),enderecoContratada:c.contratadaEndereco||"",foroContrato:c.foro||"",cidadeContrato:c.cidade||""}}));
+    showSavedGlobal("Contrato salvo!");
+  };
   const gerarPedido=(p,saida)=>{
     p=p||sel;if(!p)return;
     const cli=clients.find(c=>c.id===p.clientId)||{};
@@ -13674,7 +13838,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
             </div>
             <div style={{height:6,background:C.linho,borderRadius:3,marginTop:6,overflow:"hidden"}}><div style={{width:`${f.pct}%`,height:"100%",background:C.verde}}/></div>
           </div>);})()}
-        <Tabs tabs={[{k:"hist",l:"📋 Histórico"},{k:"fat",l:"💰 Faturamento"},{k:"med",l:"📏 Medições"},{k:"dados",l:"⚙️ Dados"}]} active={subTab} set={setSubTab}/>
+        <Tabs tabs={[{k:"hist",l:"📋 Histórico"},{k:"fat",l:"💰 Faturamento"},{k:"med",l:"📏 Medições"},...(sel.orcamento?[]:[{k:"contrato",l:"📑 Contrato"}]),{k:"dados",l:"⚙️ Dados"}]} active={subTab} set={k=>{setSubTab(k);if(k==="contrato")setCtrDraft(ctrDoPedido(sel));}}/>
 
         {subTab==="fat"&&<div style={{display:"flex",flexDirection:"column",gap:8}}>
           {!(Number(sel.valor)>0)&&<div style={{textAlign:"center",padding:"16px",color:C.oliva,fontSize:12,fontStyle:"italic"}}>Informe o valor total (pacote) no pedido (botão ✎) para acompanhar o faturamento.</div>}
@@ -13800,6 +13964,58 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           </>}
         </div>}
 
+        {subTab==="contrato"&&!sel.orcamento&&(()=>{
+          const c=ctrDraft&&ctrDraft.__id===sel.id?ctrDraft:{...ctrDoPedido(sel),__id:sel.id};
+          const set=(k,v)=>setCtrDraft({...c,[k]:v});
+          const falta=ctrFaltando(c);
+          const tit=(t,sub)=>(<div style={{marginTop:6}}><div style={{fontSize:12,fontWeight:700,color:C.cafe,letterSpacing:"0.5px"}}>{t}</div>{sub&&<div style={{fontSize:11,color:C.oliva}}>{sub}</div>}</div>);
+          const limpo=()=>{const {__id,...r}=c;return r;};
+          return(<Card>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:8}}>
+              <div style={{fontSize:12,color:C.oliva,lineHeight:1.5,flex:"1 1 260px"}}>O contrato usa o seu <b>modelo-base</b> (cláusulas gerais) e junta o <b>escopo deste cliente</b> como <i>Anexo I</i>. Valores, pagamento e datas vêm do pedido.</div>
+              <Btn sm v="ghost" onClick={()=>setBaseEd(contratoBaseAtual(config).map(x=>({...x})))}>✎ Editar modelo-base</Btn>
+            </div>
+            {tit("Partes")}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+              <Inp label="Contratante (razão social ou nome)" value={c.contratanteNome} onChange={v=>set("contratanteNome",v)}/>
+              <Inp label="CPF/CNPJ da contratante" value={c.contratanteDoc} onChange={v=>set("contratanteDoc",v)}/>
+              <div style={{gridColumn:"1/-1"}}><Inp label="Endereço da contratante" value={c.contratanteEndereco} onChange={v=>set("contratanteEndereco",v)}/></div>
+              <Inp label="Representante (quando empresa)" value={c.representante} onChange={v=>set("representante",v)} placeholder="Nome de quem assina pela empresa"/>
+              <Inp label="Seu endereço (contratada)" value={c.contratadaEndereco} onChange={v=>set("contratadaEndereco",v)} placeholder="Fica salvo para os próximos"/>
+            </div>
+            {tit("Escopo desta contratação","Sai no Anexo I — uma linha por item; comece com “- ” para virar lista")}
+            <Inp label="Descrição dos serviços" value={c.servicos} onChange={v=>set("servicos",v)} rows={3}/>
+            <Inp label="Atividades e entregas previstas" value={c.entregas} onChange={v=>set("entregas",v)} rows={4} placeholder={"- Diagnóstico da rotina comercial\n- Manual do processo de vendas\n- 2 treinamentos com a equipe"}/>
+            <Inp label="Prazos e etapas de execução" value={c.prazos} onChange={v=>set("prazos",v)} rows={3} placeholder={"- Etapa 1 (dez/26): diagnóstico\n- Etapa 2 (jan/27): implantação"}/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+              <Sel label="Modalidade de atendimento" value={c.modalidade} onChange={v=>set("modalidade",v)} options={["","On-line","Presencial","Híbrida"]}/>
+              <div/>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+              <Inp label="Responsabilidades específicas — sua parte (opcional)" value={c.respContratada} onChange={v=>set("respContratada",v)} rows={2}/>
+              <Inp label="Responsabilidades específicas — cliente (opcional)" value={c.respContratante} onChange={v=>set("respContratante",v)} rows={2}/>
+            </div>
+            <Inp label="Propriedade e uso dos materiais (opcional)" value={c.propriedade} onChange={v=>set("propriedade",v)} rows={2} placeholder="Ex.: o manual poderá ser usado e alterado pela contratante para uso interno; a metodologia segue sendo da contratada."/>
+            <div style={{background:C.linho,borderRadius:6,padding:"8px 12px",fontSize:12,color:C.cafe}}>
+              <b>Condições comerciais (vêm do pedido):</b>
+              <ul style={{margin:"4px 0 0 18px",padding:0}}>{ctrCondicoes(sel).map((x,i)=><li key={i}>{x}</li>)}</ul>
+            </div>
+            <Inp label="Condições comerciais — complemento (opcional)" value={c.condicoesExtra} onChange={v=>set("condicoesExtra",v)} rows={2} placeholder="Ex.: 50% na assinatura e 50% na entrega do manual."/>
+            <Inp label="Observações do escopo (opcional)" value={c.obs} onChange={v=>set("obs",v)} rows={2}/>
+            {tit("Assinatura")}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+              <Inp label="Foro (cidade/UF)" value={c.foro} onChange={v=>set("foro",v)} placeholder="Ex.: Campinas/SP"/>
+              <Inp label="Cidade da assinatura" value={c.cidade} onChange={v=>set("cidade",v)}/>
+              <Inp label="Data" type="date" value={c.data} onChange={v=>set("data",v)}/>
+            </div>
+            {falta.length>0&&<div style={{marginTop:10,fontSize:11.5,color:"#8A6D00",background:"#FFF6D6",borderRadius:6,padding:"7px 10px"}}>Ainda falta: {falta.join(", ")}. No documento aparece “[a preencher]”.</div>}
+            <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginTop:12}}>
+              <Btn v="ghost" onClick={()=>{salvarCtr(sel,limpo());}}>Salvar</Btn>
+              <Btn v="ghost" onClick={()=>{salvarCtr(sel,limpo());setTimeout(()=>gerarContratoBase({...sel,contrato:limpo()}),200);}}>🖨️ Salvar e imprimir</Btn>
+              <Btn onClick={()=>{salvarCtr(sel,limpo());setTimeout(()=>gerarContratoBase({...sel,contrato:limpo()},"pdf"),200);}}>📄 Salvar e gerar PDF</Btn>
+            </div>
+          </Card>);})()}
+
         {subTab==="dados"&&<Card>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"5px 12px"}}>
             {[["Cliente",sel.clienteNome],sel.empresaTerceira?["Empresa",sel.empresaTerceira]:null,["Serviço",sel.servico],["Modalidade",sel.tipo],["Cobrança",sel.tipoCobranca],["Status",sel.status],["Valor",`${fmtBRL(Number(sel.valor||0))}${sel.tipo==="Fixo mensal"?"/mês":""}`],sel.valorHora>0?["Valor/hora",fmtBRL(Number(sel.valorHora))]:null,sel.horasContratadas>0?["Horas",fmtHoras(Number(sel.horasContratadas))]:null,["Pagamento",sel.formaPag||"PIX"],["Início",fmtDate(sel.dataInicio)],["Término",sel.dataFim?fmtDate(sel.dataFim):"Indeterminado"],sel.dataVencimento?["Vencimento",fmtDate(sel.dataVencimento)]:null,sel.diaEmissao&&sel.tipo==="Fixo mensal"?["Dia emissão",`Dia ${sel.diaEmissao}`]:null].filter(Boolean).map(([l,v])=>(
@@ -13812,6 +14028,32 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
           {sel.obs&&<div style={{marginTop:8,fontSize:12,color:C.oliva,fontStyle:"italic",background:C.linho,borderRadius:4,padding:"7px 10px"}}>{sel.obs}</div>}
         </Card>}
       </>}
+
+      {baseEd&&<Modal title="✎ Modelo-base do contrato" onClose={()=>setBaseEd(null)} wide>
+        <div style={{fontSize:12,color:C.oliva,marginBottom:10,lineHeight:1.5}}>Estas cláusulas valem para todos os contratos. O que muda por cliente vai na aba <b>📑 Contrato</b> do pedido. Use <b>{"{foro}"}</b> onde o foro deve aparecer. Linhas começando com “- ” viram lista.</div>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          {baseEd.map((cl,i)=>(<div key={i} style={{border:`1px solid ${C.areia}`,borderRadius:6,padding:"8px 10px"}}>
+            <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:6}}>
+              <b style={{fontSize:11,color:C.oliva,whiteSpace:"nowrap"}}>Cláusula {i+1} —</b>
+              <input value={cl.t} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,t:e.target.value}:x))} style={{flex:1,padding:"5px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
+              <button title="Subir" disabled={i===0} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i-1],n[i]]=[n[i],n[i-1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▲</button>
+              <button title="Descer" disabled={i===baseEd.length-1} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i+1],n[i]]=[n[i],n[i+1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▼</button>
+              <button title="Remover" onClick={()=>{if(window.confirm(`Remover a cláusula "${cl.t}"?`))setBaseEd(b=>b.filter((_,j)=>j!==i));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho}}>✕</button>
+            </div>
+            <textarea value={cl.x} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,x:e.target.value}:x))} rows={Math.min(14,Math.max(3,String(cl.x).split("\n").length+1))} style={{width:"100%",boxSizing:"border-box",padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:12,fontFamily:"inherit",lineHeight:1.5}}/>
+          </div>))}
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"space-between",flexWrap:"wrap"}}>
+          <div style={{display:"flex",gap:8}}>
+            <Btn sm v="ghost" onClick={()=>setBaseEd(b=>[...b,{t:"Nova cláusula",x:""}])}>+ Cláusula</Btn>
+            <Btn sm v="ghost" onClick={()=>{if(window.confirm("Voltar ao modelo original (o do seu arquivo)?"))setBaseEd(CONTRATO_BASE_PADRAO.map(x=>({...x})));}}>↺ Modelo original</Btn>
+          </div>
+          <div style={{display:"flex",gap:8}}>
+            <Btn v="ghost" onClick={()=>setBaseEd(null)}>Cancelar</Btn>
+            <Btn onClick={()=>{if(!setConfig){alert("Não consegui salvar aqui.");return;}setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||configConsul),contratoBase:baseEd.filter(x=>String(x.t).trim()||String(x.x).trim())}}));showSavedGlobal("Modelo-base salvo!");setBaseEd(null);}}>Salvar modelo</Btn>
+          </div>
+        </div>
+      </Modal>}
 
       {/* MODAL PEDIDO */}
       {modal==="pedido"&&<Modal title={form.orcamento?(form.id?"Editar Orçamento":"Novo Orçamento"):(form.id?"Editar Pedido":"Novo Pedido")} onClose={()=>setModal(null)} wide>
@@ -18554,7 +18796,7 @@ function App() {
           {view==="cad_dep" &&<Config modo="cadastros" initialTab="depoimentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_prod" &&<Config modo="cadastros" initialTab="producao" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_pag" &&<Config modo="cadastros" initialTab="pagamentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
-          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config}/>}
+          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} setConfig={setConfig}/>}
           {view==="portal_next"  &&<PortalNextAdmin cfg={portalCfg} setCfg={setPortalCfg} info={portalNext.info} retornos={portalNext.retornos} implantacoes={implantacoes}/>}
           {view==="cad_diario"   &&<DiarioProjetos registros={diarioProjetos} setRegistros={setDiarioProjetos} clients={clients} implantacoes={implantacoes} projetosContinua={projetosContinua}/>}
           {view==="rel_cons"     &&<RelVendas linha="Consultoria" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
