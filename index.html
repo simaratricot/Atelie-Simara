@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v181 · 2026-12-08 promocoes-estilo-destaques";
+const APP_BUILD = "v182 · 2026-12-09 fotos-pendentes-descricao";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -691,7 +691,24 @@ const FotoStore = (() => {
     }
     return {n, falhas};
   };
-  return { externalizarLista, externalizarItem, hidratarLista, temLegado, idsFaltando, carregar, subirPendentes, pendentes: () => fila.size };
+  // A fila de fotos para subir ficava só na memória: se o app fechasse (celular em segundo plano,
+  // aba fechada) antes de subir, a foto ficava só neste aparelho e ninguém tentava de novo.
+  // Agora, ao abrir, tudo que está guardado aqui e ainda não subiu volta para a fila.
+  const reenfileirarLocais = async () => {
+    const d = await abrir(); if (!d) return 0;
+    return new Promise(res => {
+      let n = 0;
+      try {
+        const rq = d.transaction("f").objectStore("f").openCursor();
+        rq.onsuccess = () => { const c = rq.result; if (!c) return res(n);
+          const v = c.value; const id = c.key;
+          if (v && v.data && !v.nuvem && !naNuvem.has(id) && !fila.has(id)) { fila.set(id, v.data); if (!mem.has(id)) mem.set(id, v.data); n++; }
+          c.continue(); };
+        rq.onerror = () => res(n);
+      } catch { res(n); }
+    });
+  };
+  return { externalizarLista, externalizarItem, hidratarLista, temLegado, idsFaltando, carregar, subirPendentes, reenfileirarLocais, pendentes: () => fila.size };
 })();
 
 const _fbLoaded = {};
@@ -16564,6 +16581,11 @@ const CompraModal = ({produto,orders=[],setOrders,clients=[],setClients,config={
               {produto.photos.length>1&&<div style={{display:"flex",gap:6,marginTop:6,overflowX:"auto"}}>{produto.photos.map((src,i)=><img key={i} src={src} alt="" onClick={()=>setFotoIdx(i)} style={{width:48,height:48,objectFit:"cover",borderRadius:4,cursor:"pointer",flexShrink:0,border:`2px solid ${i===fotoIdx?C.cafe:C.areia}`}}/>)}</div>}
             </div>}
             <div style={{fontSize:18,fontFamily:"'Playfair Display',serif",color:C.dourado,fontWeight:700,marginBottom:12}}>{fmtBRL(preco)}</div>
+            {(produto.desc||produto.caracteristicas||produto.beneficio||produto.sensacao)&&<div style={{background:C.linho,borderRadius:8,padding:"12px 14px",marginBottom:14,fontSize:12.5,color:C.cafe,lineHeight:1.6}}>
+              {produto.desc&&<div style={{whiteSpace:"pre-line",marginBottom:(produto.caracteristicas||produto.beneficio||produto.sensacao)?8:0}}>{produto.desc}</div>}
+              {[["Material e acabamento",produto.caracteristicas],["No dia a dia",produto.beneficio],["Sensação",produto.sensacao]].filter(([,v])=>v&&String(v).trim()).map(([l,v])=>(
+                <div key={l} style={{marginTop:6}}><span style={{fontSize:10,fontWeight:700,letterSpacing:"0.8px",textTransform:"uppercase",color:C.oliva}}>✦ {l}</span><div style={{whiteSpace:"pre-line"}}>{v}</div></div>))}
+            </div>}
             {produto.tamanhos?.length>0&&<><Divider label="Tamanho"/>
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
                 {produto.tamanhos.map(t=>{const vt=produto.valorPorTamanho?.find(v=>v.tamanho===t);const semT=evUsa(produto)&&evDisp(produto,t,sel.cor)<=0;return(
@@ -18011,6 +18033,26 @@ function App() {
   // Aqui o app só relê aquele(s) produto(s) da nuvem pra ficar com o número certo.
   // Se a loja não conseguiu falar com a nuvem, o app tira do estoque por ela.
   const _estoqueSincRef=useRef(new Set());
+  useEffect(()=>{
+    if(isLoja||MODO_SEM_NUVEM)return;
+    let rodando=false;
+    const tentar=async()=>{
+      if(rodando)return;rodando=true;
+      try{
+        await FotoStore.reenfileirarLocais();
+        if(FotoStore.pendentes()>0){
+          const r=await FotoStore.subirPendentes();
+          if(r.n>0)showSavedGlobal(`✓ ${r.n} foto${r.n>1?"s":""} que tinha${r.n>1?"m":""} ficado só neste aparelho subi${r.n>1?"ram":"u"} para a nuvem`);
+          if(r.falhas>0)showSaveError(`⚠ ${r.falhas} foto(s) ainda estão só neste aparelho (internet fraca?). Não limpe os dados do navegador — vou tentar de novo sozinho.`);
+        }
+      }catch{}finally{rodando=false;}
+    };
+    const t=setTimeout(tentar,6000);
+    const iv=setInterval(tentar,180000);
+    const vis=()=>{if(document.visibilityState==="visible")tentar();};
+    window.addEventListener("online",tentar);document.addEventListener("visibilitychange",vis);
+    return()=>{clearTimeout(t);clearInterval(iv);window.removeEventListener("online",tentar);document.removeEventListener("visibilitychange",vis);};
+  },[]);
   useEffect(()=>{
     if(isLoja)return;
     if(!MODO_SEM_NUVEM&&(!_fbLoaded.products||!_fbLoaded.orders))return;
