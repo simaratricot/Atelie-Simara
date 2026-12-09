@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v187 · 2026-12-09 contrato-base";
+const APP_BUILD = "v190 · 2026-12-09 modulo-contratos";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -733,7 +733,7 @@ let _setSemNuvemGlobal = null;
 // Cópia de segurança diária: antes da 1ª gravação do dia de cada lista importante, guarda o
 // que está na nuvem em "atelie_backups" (1 cópia por chave por dia).
 const _backupFeito = {};
-const CHAVES_BACKUP = new Set(["promocoes","finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
+const CHAVES_BACKUP = new Set(["contratos","promocoes","finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
 const _backupNuvem = async (key) => {
   if (!CHAVES_BACKUP.has(key)) return;
   const dia = new Date().toISOString().split("T")[0];
@@ -1488,6 +1488,7 @@ const NAV = [
   {k:"consultoria",i:"💼",l:"Consultoria"},
   {k:"cons_prospec",i:"📡",l:"Prospecção Comercial"},
   {k:"cons_orc",i:"📋",l:"Orçamentos"},
+  {k:"cons_ctr",i:"📑",l:"Contratos"},
   {k:"cons_continua",i:"🧭",l:"Método CONTÍNUA — Projetos"},
   {k:"cons_implant",i:"🖥️",l:"Implantação e Treinamento"},
   {k:"cons_pedidos",i:"📑",l:"Pedidos e atendimentos"},
@@ -1502,7 +1503,7 @@ const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
   {label:"Artesanato",items:[NAV_BY_KEY.painelArt,NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.promocoes,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
-  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
+  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_ctr,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
   {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
   {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
@@ -9059,11 +9060,14 @@ const PautaReuniao=({pautas=[],onChange,projetoNome="",refId="",compromissos=[],
   </div>);
 };
 
-const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[],setFinance,compromissos=[],setCompromissos,config,implantacoes=[],setImplantacoes,setConsultoria})=>{
+const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[],setFinance,compromissos=[],setCompromissos,config,setConfig,implantacoes=[],setImplantacoes,setConsultoria})=>{
   const projNumMap=projetoNumeroMap(projetos,implantacoes);
   const cor=CORES_CONSUL;
   const [selId,setSelId]=useState(null);
   const [tab,setTab]=useState("resumo");
+  const [ctrAberto,setCtrAberto]=useState(false);
+  const [ctrRasc,setCtrRasc]=useState(null);
+  const [ctrBaseEd,setCtrBaseEd]=useState(false);
   const [filtro,setFiltro]=useState("ativos");
   const [fAcao,setFAcao]=useState("todas");
   const [modal,setModal]=useState(null);
@@ -9392,22 +9396,26 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
     showSavedGlobal("Arquivo baixado — anexe na conversa do WhatsApp.");
   };
 
+  // Contrato do projeto: modelo-base da consultoria + escopo deste projeto (Anexo I)
+  const ccP=(config&&config.consultoria)||{};
+  const ctrCondProjeto=(p)=>{const l=[];
+    if(Number(p.valor)>0)l.push(`Valor total do projeto: ${fmtBRL(Number(p.valor))}.`);
+    l.push(`Forma de pagamento: ${p.formaPag||"PIX"}${(!p.formaPag||p.formaPag==="PIX")?` — ${ccP.pixNome||"Simara Ap. de Souza Lobui"}, chave ${ccP.pixChave||"357.252.138.62"}`:""}.`);
+    if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataPrevista?` · previsão de conclusão: ${fmtDate(p.dataPrevista)}`:""}.`);
+    return l;};
+  const ctrDoProjeto=(p)=>{const cli=clients.find(c=>c.id===p.clientId)||{};
+    const b=ctrPadrao({clienteNome:p.clienteNome,empresaTerceira:p.empresa,clienteCpfCnpj:cli.cpfCnpj},cli,ccP);
+    return{...b,representante:p.responsavel||b.representante,
+      servicos:`Projeto "${p.nome}" — Método CONTÍNUA${p.nivel?` (nível ${p.nivel})`:""}.${p.objetivo?`\nObjetivo principal: ${p.objetivo}`:""}`,
+      prazos:[p.dataInicio&&`- Início: ${fmtDate(p.dataInicio)}`,`- Previsão de conclusão: ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}`].filter(Boolean).join("\n"),
+      obs:p.obs||"",...(p.contrato||{})};};
   const docContrato=()=>{
-    const cli=clients.find(c=>c.id===p.clientId)||{};
-    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contrato — ${p.nome}</title><style>${pcDocStyles}</style></head><body>
-    ${pcHdr(p,"CONTRATO DE CONSULTORIA")}
-    ${pcCliBloco(p,cli)}
-    <h2>Objeto</h2><div class="campo"><b>Projeto:</b> ${p.nome}</div>${p.objetivo?`<div class="campo"><b>Objetivo principal:</b> ${p.objetivo}</div>`:""}
-    <div class="campo"><b>Nível do Método CONTÍNUA:</b> ${p.nivel||"a definir após o diagnóstico"}</div>
-    <h2>Prazo</h2><div class="campo"><b>Início:</b> ${fmtDate(p.dataInicio)}</div><div class="campo"><b>Previsão de conclusão:</b> ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}</div>
-    <h2>Investimento</h2><div class="campo"><b>Valor total:</b> <span style="font-size:16px">${fmtBRL(p.valor)}</span></div><div class="campo"><b>Forma de pagamento:</b> ${p.formaPag||"PIX"}</div>
-    ${(!p.formaPag||p.formaPag==="PIX")?`<div class="pix">💠 <b>Dados PIX:</b> ${(config&&config.consultoria&&config.consultoria.pixNome)||"Simara Ap. de Souza Lobui"} · Chave CPF: ${(config&&config.consultoria&&config.consultoria.pixChave)||"357.252.138.62"}</div>`:""}
-    ${p.obs?`<h2>Observações</h2><div class="campo">${p.obs}</div>`:""}
-    <div class="ass"><div class="ass-box">Simara Ap. de Souza Lobui<br>Consultoria</div><div class="ass-box">${p.clienteNome}<br>Contratante</div></div>
-    ${pcRodape(config)}</body></html>`;
+    const c=ctrDoProjeto(p);
+    const html=ctrMontarHtml({c:{...c,cpfContratada:ccP.cpfContratada},base:contratoBaseAtual(config),condicoes:ctrCondProjeto(p),numero:pcNumProj(p),rotuloNum:"Projeto Nº",nomeDoc:p.clienteNome,rodape:pcRodape(config),estilos:pcDocStyles});
     return {html,arquivo:`Contrato ${p.nome} ${p.clienteNome}`,titulo:"Contrato do projeto",legenda:`Olá, ${p.clienteNome.split(" ")[0]}! Segue o contrato do projeto "${p.nome}" em anexo. 🤎
 *Simara Lobui · Consultoria*`};
   };
+
   // ATA de um atendimento — mesmo modelo da ATA de sessão da Implantação de Sistema,
   // numerada por ordem cronológica dentro do projeto (ATA nº 1, 2, 3...).
   const docAtaAtendimento=(a)=>{
@@ -9941,7 +9949,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
   const et=pcEtapas(p);
   const atual=et.findIndex(e=>!e.ok);
   const fin=pcFin(finance,p);
-  const abas=[["resumo","📊 Resumo"],["pauta","🗒 Pauta Reunião"],["perg","❓ Perguntas avulsas"],["diag","🔎 Diagnóstico"],["orc","💰 Orçamento"],["prior","🎯 Prioridades"],["plano","✅ Plano de ação"],["exec","🛠 Execução"],["evol","🧭 Evolução"],["atend","🗓 Atendimentos"],["ind","📈 Indicadores"],["doc","📄 Documentos"],["sistema","🖥️ Sistema"]];
+  const abas=[["resumo","📊 Resumo"],["contrato","📑 Contrato"],["pauta","🗒 Pauta Reunião"],["perg","❓ Perguntas avulsas"],["diag","🔎 Diagnóstico"],["orc","💰 Orçamento"],["prior","🎯 Prioridades"],["plano","✅ Plano de ação"],["exec","🛠 Execução"],["evol","🧭 Evolução"],["atend","🗓 Atendimentos"],["ind","📈 Indicadores"],["doc","📄 Documentos"],["sistema","🖥️ Sistema"]];
 
   const renderResumo=()=>{
     const proximas=(p.acoes||[]).filter(a=>a.status!=="Concluída").slice().sort((a,b)=>String(a.prazo||"9999").localeCompare(String(b.prazo||"9999"))).slice(0,5);
@@ -10640,7 +10648,9 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
               {k==="enc"&&<Btn sm v="ghost" onClick={abrirEncerrar}>✎ Editar encerramento</Btn>}
             </div>
           </div>);
+
       })}
+      {ctrBaseEd&&<ContratoBaseEditor config={config} setConfig={setConfig} onClose={()=>setCtrBaseEd(false)}/>}
       <div style={{fontSize:11,color:C.oliva,marginTop:6}}>PDF e Imagem abrem uma prévia com a opção de enviar direto pelo WhatsApp do cliente.</div>
       <Divider label="Materiais de apoio (Ferramentas de gestão)"/>
       {(()=>{
@@ -10688,6 +10698,21 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
       {tab==="atend"&&renderAtend()}
       {tab==="ind"&&renderInd()}
       {tab==="evol"&&renderEvol()}
+      {tab==="contrato"&&(()=>{
+        const c=ctrRasc&&ctrRasc.__id===p.id?ctrRasc:{...ctrDoProjeto(p),__id:p.id};
+        const limpo=()=>{const {__id,...r}=c;return r;};
+        const salvar=()=>{const r=limpo();setProjetos(prev=>prev.map(x=>x.id===p.id?{...x,contrato:r}:x));ctrGuardarPadroes(setConfig,r,ccP);showSavedGlobal("Contrato do projeto salvo!");return r;};
+        const gerar=(saida)=>{const r=salvar();const d=(()=>{const cc={...ctrDoProjeto({...p,contrato:r})};const html=ctrMontarHtml({c:{...cc,cpfContratada:ccP.cpfContratada},base:contratoBaseAtual(config),condicoes:ctrCondProjeto(p),numero:pcNumProj(p),rotuloNum:"Projeto Nº",nomeDoc:p.clienteNome,rodape:pcRodape(config),estilos:pcDocStyles});return{...docContrato(),html};})();setTimeout(()=>gerarDoc(d.titulo,d.arquivo,d.html,saida,d.legenda),150);};
+        return(<div>
+          <ContratoEscopoForm c={c} set={(kk,v)=>setCtrRasc({...c,[kk]:v})} condicoes={ctrCondProjeto(p)} onEditarBase={()=>setCtrBaseEd(true)}
+            aviso={<>Cláusulas gerais do seu <b>modelo-base</b> + o <b>escopo deste projeto</b> (Anexo I). Valor, pagamento e datas vêm do projeto.</>}
+            botoes={<>
+              <Btn v="ghost" onClick={salvar}>Salvar</Btn>
+              <Btn v="ghost" disabled={docBusy} onClick={()=>gerar("print")}>🖨️ Salvar e imprimir</Btn>
+              <Btn disabled={docBusy} onClick={()=>gerar("pdf")}>📄 Salvar e gerar PDF</Btn>
+            </>}/>
+          {ctrBaseEd&&<ContratoBaseEditor config={config} setConfig={setConfig} onClose={()=>setCtrBaseEd(false)}/>}
+        </div>);})()}
       {tab==="doc"&&renderDoc()}
       {tab==="exec"&&renderExec()}
       {tab==="sistema"&&renderSistema()}
@@ -12878,16 +12903,20 @@ const Consultoria=(props)=>{
       {!fixa&&<div style={{display:"flex",gap:6,padding:"10px 14px 0",overflowX:"auto"}}>
         {tabBtn("prospec","📡 Prospecção Comercial")}
         {tabBtn("orcamentos","📋 Orçamentos")}
+        {tabBtn("contratos","📑 Contratos")}
         {tabBtn("continua","🧭 Projetos CONTÍNUA")}
         {tabBtn("implant","🖥️ Implantação Sistema")}
         {tabBtn("pedidos","📋 Pedidos e atendimentos")}
       </div>}
       <div style={{display:aba==="pedidos"?"block":"none"}}><ConsultoriaPedidos {...props}/></div>
+      <div style={{display:aba==="contratos"?"block":"none"}}>
+        <Contratos contratos={props.contratos||[]} setContratos={props.setContratos} clients={props.clients||[]} consultoria={props.consultoria||[]} projetosContinua={props.projetosContinua||[]} config={props.config} setConfig={props.setConfig}/>
+      </div>
       <div style={{display:aba==="orcamentos"?"block":"none"}}>
         <Orcamentos orcamentos={props.orcamentos||[]} setOrcamentos={props.setOrcamentos} clients={props.clients||[]} setClients={props.setClients} orders={props.orders||[]} setOrders={props.setOrders} finance={props.finance||[]} setFinance={props.setFinance} consultoria={props.consultoria||[]} setConsultoria={props.setConsultoria} obras={props.obras||[]} setObras={props.setObras} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes}/>
       </div>
       {visitouContinua&&<div style={{display:aba==="continua"?"block":"none"}}>
-        <ProjetosContinua projetos={props.projetosContinua||[]} setProjetos={props.setProjetosContinua} clients={props.clients||[]} setClients={props.setClients} finance={props.finance||[]} setFinance={props.setFinance} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes} setConsultoria={props.setConsultoria}/>
+        <ProjetosContinua projetos={props.projetosContinua||[]} setProjetos={props.setProjetosContinua} clients={props.clients||[]} setClients={props.setClients} finance={props.finance||[]} setFinance={props.setFinance} compromissos={props.compromissos||[]} setCompromissos={props.setCompromissos} config={props.config} setConfig={props.setConfig} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes} setConsultoria={props.setConsultoria}/>
       </div>}
       {visitouProspec&&<div style={{display:aba==="prospec"?"block":"none"}}>
         <ProspeccaoComercial prospects={props.prospeccao||[]} setProspects={props.setProspeccao} clients={props.clients||[]} setClients={props.setClients} projetosContinua={props.projetosContinua||[]} setProjetosContinua={props.setProjetosContinua}/>
@@ -13045,6 +13074,125 @@ const ctrPadrao=(p,cli,configConsul)=>({
   entregas:"",prazos:"",modalidade:"",respContratada:"",respContratante:"",condicoesExtra:"",propriedade:"",obs:"",
   foro:(configConsul&&configConsul.foroContrato)||"",cidade:(configConsul&&configConsul.cidadeContrato)||"",data:today,
 });
+
+// Monta o HTML do contrato (mesmo visual dos documentos da consultoria)
+const ctrMontarHtml=({c,base,condicoes,numero,rotuloNum="Nº",nomeDoc,rodape,estilos})=>{
+  const falta=(v)=>String(v||"").trim()?_escH(v):'<span class="falta">[a preencher]</span>';
+  const multi=(v)=>_escH(v).split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^[-•]\s+/.test(s)?`<li>${s.replace(/^[-•]\s+/,"")}</li>`:`<p>${s}</p>`).join("").replace(/(<li>.*?<\/li>)+/g,m=>`<ul>${m}</ul>`);
+  const dataExt=(()=>{const d=new Date(String(c.data||today)+"T12:00:00");return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"numeric",month:"long",year:"numeric"});})();
+  const escopo=[["Descrição dos serviços",c.servicos],["Atividades e entregas previstas",c.entregas],["Prazos e etapas de execução",c.prazos],["Modalidade de atendimento",c.modalidade],["Responsabilidades específicas da CONTRATADA",c.respContratada],["Responsabilidades específicas da CONTRATANTE",c.respContratante],["Propriedade e utilização dos materiais",c.propriedade],["Observações",c.obs]];
+  const quem=c.contratanteNome||nomeDoc||"";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contrato — ${_escH(quem)}</title><style>${estilos}
+    p{font-size:13px;margin:0 0 8px;text-align:justify;} ul{margin:0 0 8px 0;padding-left:22px;font-size:13px;} li{margin-bottom:2px;}
+    .partes p{margin-bottom:10px;} .falta{background:#FFF1B8;color:#8A6D00;padding:0 3px;border-radius:2px;}
+    .anexo{margin-top:34px;border-top:2px solid #6C8271;padding-top:6px;page-break-before:always;}
+    .esc{margin-bottom:10px;} .esc b{display:block;color:#6C8271;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px;}
+    .local{margin-top:28px;font-size:13px;text-align:right;}
+    .ass{display:flex;gap:40px;margin-top:50px;} .ass-box{flex:1;border-top:2px solid #6C8271;padding-top:10px;font-size:11px;text-align:center;color:#555;}
+    @media print{.falta{background:none;color:#000;}}</style></head><body>
+    <div class="hdr">
+      <div><div class="hdr-nome">SIMARA LOBUI</div><div class="hdr-sub">Consultoria Comercial e Administrativa</div></div>
+      <div class="hdr-doc"><b>CONTRATO DE PRESTAÇÃO DE SERVIÇOS</b><br>${rotuloNum} ${numero}<br>Data: ${fmtDate(c.data||today)}</div>
+    </div>
+    <h2>Identificação das Partes</h2>
+    <div class="partes">
+    <p><b>CONTRATANTE:</b> ${falta(c.contratanteNome)}, inscrito(a) no CNPJ/CPF sob nº ${falta(c.contratanteDoc)}, com endereço em ${falta(c.contratanteEndereco)}${String(c.representante||"").trim()?`, neste ato representado(a) por ${_escH(c.representante)}`:""}, doravante denominado(a) CONTRATANTE.</p>
+    <p><b>CONTRATADA:</b> SIMARA APARECIDA DE SOUZA LOBUI, inscrita no Cadastro de Pessoas Físicas (CPF) sob nº ${_escH(c.cpfContratada||"357.252.138-62")}, residente e domiciliada em ${falta(c.contratadaEndereco)}, doravante denominada simplesmente CONTRATADA.</p>
+    <p>As partes acima identificadas celebram o presente Contrato de Prestação de Serviços, mediante as seguintes cláusulas e condições:</p>
+    </div>
+    ${base.map((cl,i)=>`<h2>Cláusula ${i+1} — ${_escH(cl.t)}</h2>${ctrTextoHtml(cl.x,{foro:c.foro})}`).join("")}
+    <p style="margin-top:18px">E, por estarem de acordo, as partes firmam o presente instrumento, juntamente com o Anexo I — Escopo da Contratação, que dele faz parte integrante.</p>
+    <div class="local">${falta(c.cidade)}, ${dataExt}.</div>
+    <div class="ass">
+      <div class="ass-box">${_escH(quem)}${c.contratanteDoc?`<br>${_escH(c.contratanteDoc)}`:""}<br><b>CONTRATANTE</b></div>
+      <div class="ass-box">SIMARA APARECIDA DE SOUZA LOBUI<br><b>CONTRATADA</b></div>
+    </div>
+    <div class="anexo">
+      <div class="hdr" style="border-bottom:none;margin-bottom:6px"><div><div class="hdr-nome" style="font-size:17px">ANEXO I — ESCOPO DA CONTRATAÇÃO</div><div class="hdr-sub">Contrato ${rotuloNum} ${numero} · ${_escH(quem)}</div></div></div>
+      ${escopo.filter(([,v])=>String(v||"").trim()).map(([l,v])=>`<div class="esc"><b>${l}</b>${multi(v)}</div>`).join("")}
+      <div class="esc"><b>Condições comerciais e financeiras</b><ul>${(condicoes||[]).map(x=>`<li>${_escH(x)}</li>`).join("")}</ul>${String(c.condicoesExtra||"").trim()?multi(c.condicoesExtra):""}</div>
+      <div class="ass" style="margin-top:36px"><div class="ass-box">CONTRATANTE</div><div class="ass-box">CONTRATADA</div></div>
+    </div>
+    ${rodape||""}</body></html>`;
+};
+const ctrFaltando=(c)=>[["contratanteNome","nome/razão social da contratante"],["contratanteDoc","CPF/CNPJ da contratante"],["contratanteEndereco","endereço da contratante"],["contratadaEndereco","seu endereço"],["servicos","descrição dos serviços"],["entregas","atividades e entregas"],["modalidade","modalidade"],["foro","foro"],["cidade","cidade da assinatura"]].filter(([k])=>!String(c[k]||"").trim()).map(([,l])=>l);
+// seu endereço, foro e cidade viram padrão para os próximos contratos
+const ctrGuardarPadroes=(setConfig,c,configConsul)=>{if(setConfig&&(c.contratadaEndereco||c.foro||c.cidade))setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||configConsul||{}),enderecoContratada:c.contratadaEndereco||"",foroContrato:c.foro||"",cidadeContrato:c.cidade||""}}));};
+
+// Formulário do contrato (partes + escopo + assinatura) — usado nos Pedidos e nos Projetos CONTÍNUA
+const ContratoEscopoForm=({c,set,condicoes,aviso,botoes,onEditarBase})=>{
+  const falta=ctrFaltando(c);
+  const tit=(t,sub)=>(<div style={{marginTop:6}}><div style={{fontSize:12,fontWeight:700,color:C.cafe,letterSpacing:"0.5px"}}>{t}</div>{sub&&<div style={{fontSize:11,color:C.oliva}}>{sub}</div>}</div>);
+  return(<div style={{display:"flex",flexDirection:"column",gap:8}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      <div style={{fontSize:12,color:C.oliva,lineHeight:1.5,flex:"1 1 260px"}}>{aviso||<>O contrato usa o seu <b>modelo-base</b> (cláusulas gerais) e junta o <b>escopo deste cliente</b> como <i>Anexo I</i>.</>}</div>
+      {onEditarBase&&<Btn sm v="ghost" onClick={onEditarBase}>✎ Editar modelo-base</Btn>}
+    </div>
+    {tit("Partes")}
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+      <Inp label="Contratante (razão social ou nome)" value={c.contratanteNome} onChange={v=>set("contratanteNome",v)}/>
+      <Inp label="CPF/CNPJ da contratante" value={c.contratanteDoc} onChange={v=>set("contratanteDoc",v)}/>
+      <div style={{gridColumn:"1/-1"}}><Inp label="Endereço da contratante" value={c.contratanteEndereco} onChange={v=>set("contratanteEndereco",v)}/></div>
+      <Inp label="Representante (quando empresa)" value={c.representante} onChange={v=>set("representante",v)} placeholder="Nome de quem assina pela empresa"/>
+      <Inp label="Seu endereço (contratada)" value={c.contratadaEndereco} onChange={v=>set("contratadaEndereco",v)} placeholder="Fica salvo para os próximos"/>
+    </div>
+    {tit("Escopo desta contratação","Sai no Anexo I — uma linha por item; comece com “- ” para virar lista")}
+    <Inp label="Descrição dos serviços" value={c.servicos} onChange={v=>set("servicos",v)} rows={3}/>
+    <Inp label="Atividades e entregas previstas" value={c.entregas} onChange={v=>set("entregas",v)} rows={4} placeholder={"- Diagnóstico da rotina comercial\n- Manual do processo de vendas\n- 2 treinamentos com a equipe"}/>
+    <Inp label="Prazos e etapas de execução" value={c.prazos} onChange={v=>set("prazos",v)} rows={3} placeholder={"- Etapa 1 (dez/26): diagnóstico\n- Etapa 2 (jan/27): implantação"}/>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+      <Sel label="Modalidade de atendimento" value={c.modalidade} onChange={v=>set("modalidade",v)} options={["","On-line","Presencial","Híbrida"]}/>
+      <div/>
+      <Inp label="Responsabilidades específicas — sua parte (opcional)" value={c.respContratada} onChange={v=>set("respContratada",v)} rows={2}/>
+      <Inp label="Responsabilidades específicas — cliente (opcional)" value={c.respContratante} onChange={v=>set("respContratante",v)} rows={2}/>
+    </div>
+    <Inp label="Propriedade e uso dos materiais (opcional)" value={c.propriedade} onChange={v=>set("propriedade",v)} rows={2} placeholder="Ex.: o manual poderá ser usado e alterado pela contratante para uso interno; a metodologia segue sendo da contratada."/>
+    <div style={{background:C.linho,borderRadius:6,padding:"8px 12px",fontSize:12,color:C.cafe}}>
+      <b>Condições comerciais (vêm do cadastro):</b>
+      <ul style={{margin:"4px 0 0 18px",padding:0}}>{(condicoes||[]).map((x,i)=><li key={i}>{x}</li>)}</ul>
+    </div>
+    <Inp label="Condições comerciais — complemento (opcional)" value={c.condicoesExtra} onChange={v=>set("condicoesExtra",v)} rows={2} placeholder="Ex.: 50% na assinatura e 50% na entrega do manual."/>
+    <Inp label="Observações do escopo (opcional)" value={c.obs} onChange={v=>set("obs",v)} rows={2}/>
+    {tit("Assinatura")}
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+      <Inp label="Foro (cidade/UF)" value={c.foro} onChange={v=>set("foro",v)} placeholder="Ex.: Campinas/SP"/>
+      <Inp label="Cidade da assinatura" value={c.cidade} onChange={v=>set("cidade",v)}/>
+      <Inp label="Data" type="date" value={c.data} onChange={v=>set("data",v)}/>
+    </div>
+    {falta.length>0&&<div style={{fontSize:11.5,color:"#8A6D00",background:"#FFF6D6",borderRadius:6,padding:"7px 10px"}}>Ainda falta: {falta.join(", ")}. No documento aparece “[a preencher]”.</div>}
+    {botoes&&<div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginTop:4}}>{botoes}</div>}
+  </div>);
+};
+
+// Editor do modelo-base (cláusulas gerais, valem para todos os contratos)
+const ContratoBaseEditor=({config,setConfig,onClose})=>{
+  const [baseEd,setBaseEd]=useState(()=>contratoBaseAtual(config).map(x=>({...x})));
+  return(<Modal title="✎ Modelo-base do contrato" onClose={onClose} wide z={260}>
+    <div style={{fontSize:12,color:C.oliva,marginBottom:10,lineHeight:1.5}}>Estas cláusulas valem para todos os contratos (pedidos e projetos CONTÍNUA). O que muda por cliente vai no escopo de cada um. Use <b>{"{foro}"}</b> onde o foro deve aparecer. Linhas começando com “- ” viram lista.</div>
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      {baseEd.map((cl,i)=>(<div key={i} style={{border:`1px solid ${C.areia}`,borderRadius:6,padding:"8px 10px"}}>
+        <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:6}}>
+          <b style={{fontSize:11,color:C.oliva,whiteSpace:"nowrap"}}>Cláusula {i+1} —</b>
+          <input value={cl.t} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,t:e.target.value}:x))} style={{flex:1,padding:"5px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
+          <button title="Subir" disabled={i===0} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i-1],n[i]]=[n[i],n[i-1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▲</button>
+          <button title="Descer" disabled={i===baseEd.length-1} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i+1],n[i]]=[n[i],n[i+1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▼</button>
+          <button title="Remover" onClick={()=>{if(window.confirm(`Remover a cláusula "${cl.t}"?`))setBaseEd(b=>b.filter((_,j)=>j!==i));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho}}>✕</button>
+        </div>
+        <textarea value={cl.x} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,x:e.target.value}:x))} rows={Math.min(14,Math.max(3,String(cl.x).split("\n").length+1))} style={{width:"100%",boxSizing:"border-box",padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:12,fontFamily:"inherit",lineHeight:1.5}}/>
+      </div>))}
+    </div>
+    <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"space-between",flexWrap:"wrap"}}>
+      <div style={{display:"flex",gap:8}}>
+        <Btn sm v="ghost" onClick={()=>setBaseEd(b=>[...b,{t:"Nova cláusula",x:""}])}>+ Cláusula</Btn>
+        <Btn sm v="ghost" onClick={()=>{if(window.confirm("Voltar ao modelo original (o do seu arquivo)?"))setBaseEd(CONTRATO_BASE_PADRAO.map(x=>({...x})));}}>↺ Modelo original</Btn>
+      </div>
+      <div style={{display:"flex",gap:8}}>
+        <Btn v="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn onClick={()=>{if(!setConfig){alert("Não consegui salvar aqui.");return;}setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||{}),contratoBase:baseEd.filter(x=>String(x.t).trim()||String(x.x).trim())}}));showSavedGlobal("Modelo-base salvo!");onClose();}}>Salvar modelo</Btn>
+      </div>
+    </div>
+  </Modal>);
+};
 
 const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,compromissos,setCompromissos,clients,config,setConfig,projetosContinua=[],implantacoes=[]})=>{
   const rotulos=pedidoRotulos(consultoria,projetosContinua,implantacoes);
@@ -13547,55 +13695,15 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
     if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataFim?` · término: ${fmtDate(p.dataFim)}`:" · prazo indeterminado"}.`);
     return l;
   };
-  const ctrFaltando=(c)=>[["contratanteNome","nome/razão social da contratante"],["contratanteDoc","CPF/CNPJ da contratante"],["contratanteEndereco","endereço da contratante"],["contratadaEndereco","seu endereço"],["servicos","descrição dos serviços"],["entregas","atividades e entregas"],["modalidade","modalidade"],["foro","foro"],["cidade","cidade da assinatura"]].filter(([k])=>!String(c[k]||"").trim()).map(([,l])=>l);
   const gerarContratoBase=(p,saida)=>{
     const c=ctrDoPedido(p);const nC=numPedido(p.id);
-    const falta=(v)=>String(v||"").trim()?_escH(v):'<span class="falta">[a preencher]</span>';
-    const multi=(v)=>_escH(v).split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^[-•]\s+/.test(s)?`<li>${s.replace(/^[-•]\s+/,"")}</li>`:`<p>${s}</p>`).join("").replace(/(<li>.*?<\/li>)+/g,m=>`<ul>${m}</ul>`);
-    const dataExt=(()=>{const d=new Date(String(c.data||today)+"T12:00:00");return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"numeric",month:"long",year:"numeric"});})();
-    const base=contratoBaseAtual(config);
-    const vars={foro:c.foro};
-    const escopo=[["Descrição dos serviços",c.servicos],["Atividades e entregas previstas",c.entregas],["Prazos e etapas de execução",c.prazos],["Modalidade de atendimento",c.modalidade],["Responsabilidades específicas da CONTRATADA",c.respContratada],["Responsabilidades específicas da CONTRATANTE",c.respContratante],["Propriedade e utilização dos materiais",c.propriedade],["Observações",c.obs]];
-    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contrato — ${_escH(p.clienteNome)}</title><style>${docStyles}
-    p{font-size:13px;margin:0 0 8px;text-align:justify;} ul{margin:0 0 8px 0;padding-left:22px;font-size:13px;} li{margin-bottom:2px;}
-    .partes p{margin-bottom:10px;} .falta{background:#FFF1B8;color:#8A6D00;padding:0 3px;border-radius:2px;}
-    .anexo{margin-top:34px;border-top:2px solid #6C8271;padding-top:6px;page-break-before:always;}
-    .esc{margin-bottom:10px;} .esc b{display:block;color:#6C8271;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px;}
-    .local{margin-top:28px;font-size:13px;text-align:right;}
-    @media print{.falta{background:none;color:#000;}}</style></head><body>
-    <div class="hdr">
-      <div><div class="hdr-nome">SIMARA LOBUI</div><div class="hdr-sub">Consultoria Comercial e Administrativa</div></div>
-      <div class="hdr-doc"><b>CONTRATO DE PRESTAÇÃO DE SERVIÇOS</b><br>Nº ${nC}<br>Data: ${fmtDate(c.data||today)}</div>
-    </div>
-    <h2>Identificação das Partes</h2>
-    <div class="partes">
-    <p><b>CONTRATANTE:</b> ${falta(c.contratanteNome)}, inscrito(a) no CNPJ/CPF sob nº ${falta(c.contratanteDoc)}, com endereço em ${falta(c.contratanteEndereco)}${String(c.representante||"").trim()?`, neste ato representado(a) por ${_escH(c.representante)}`:""}, doravante denominado(a) CONTRATANTE.</p>
-    <p><b>CONTRATADA:</b> SIMARA APARECIDA DE SOUZA LOBUI, inscrita no Cadastro de Pessoas Físicas (CPF) sob nº ${_escH(configConsul.cpfContratada||"357.252.138-62")}, residente e domiciliada em ${falta(c.contratadaEndereco)}, doravante denominada simplesmente CONTRATADA.</p>
-    <p>As partes acima identificadas celebram o presente Contrato de Prestação de Serviços, mediante as seguintes cláusulas e condições:</p>
-    </div>
-    ${base.map((cl,i)=>`<h2>Cláusula ${i+1} — ${_escH(cl.t)}</h2>${ctrTextoHtml(cl.x,vars)}`).join("")}
-    <p style="margin-top:18px">E, por estarem de acordo, as partes firmam o presente instrumento${base.length?", juntamente com o Anexo I — Escopo da Contratação, que dele faz parte integrante":""}.</p>
-    <div class="local">${falta(c.cidade)}, ${dataExt}.</div>
-    <div class="ass">
-      <div class="ass-box">${_escH(c.contratanteNome||p.clienteNome)}${c.contratanteDoc?`<br>${_escH(c.contratanteDoc)}`:""}<br><b>CONTRATANTE</b></div>
-      <div class="ass-box">SIMARA APARECIDA DE SOUZA LOBUI<br><b>CONTRATADA</b></div>
-    </div>
-    <div class="anexo">
-      <div class="hdr" style="border-bottom:none;margin-bottom:6px"><div><div class="hdr-nome" style="font-size:17px">ANEXO I — ESCOPO DA CONTRATAÇÃO</div><div class="hdr-sub">Contrato Nº ${nC} · ${_escH(c.contratanteNome||p.clienteNome)}</div></div></div>
-      ${escopo.filter(([,v])=>String(v||"").trim()).map(([l,v])=>`<div class="esc"><b>${l}</b>${multi(v)}</div>`).join("")}
-      <div class="esc"><b>Condições comerciais e financeiras</b><ul>${ctrCondicoes(p).map(x=>`<li>${_escH(x)}</li>`).join("")}</ul>${String(c.condicoesExtra||"").trim()?multi(c.condicoesExtra):""}</div>
-      <div class="ass" style="margin-top:36px">
-        <div class="ass-box">CONTRATANTE</div><div class="ass-box">CONTRATADA</div>
-      </div>
-    </div>
-    ${rodapeDoc}</body></html>`;
+    const html=ctrMontarHtml({c:{...c,cpfContratada:configConsul.cpfContratada},base:contratoBaseAtual(config),condicoes:ctrCondicoes(p),numero:nC,nomeDoc:p.clienteNome,rodape:rodapeDoc,estilos:docStyles});
     if(saida==="pdf"||saida==="img"){prepararEnvio(html,saida,`Contrato ${nC} ${p.clienteNome}`,legendaArquivo(p,"contrato"),p);return;}
     const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();setTimeout(()=>w.print(),600);}
   };
   const salvarCtr=(p,c)=>{
     setConsultoria(prev=>prev.map(x=>x.id===p.id?{...x,contrato:c}:x));
-    // seu endereço, foro e cidade viram padrão para os próximos contratos
-    if(setConfig&&(c.contratadaEndereco||c.foro||c.cidade))setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||configConsul),enderecoContratada:c.contratadaEndereco||"",foroContrato:c.foro||"",cidadeContrato:c.cidade||""}}));
+    ctrGuardarPadroes(setConfig,c,configConsul);
     showSavedGlobal("Contrato salvo!");
   };
   const gerarPedido=(p,saida)=>{
@@ -13967,54 +14075,14 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
         {subTab==="contrato"&&!sel.orcamento&&(()=>{
           const c=ctrDraft&&ctrDraft.__id===sel.id?ctrDraft:{...ctrDoPedido(sel),__id:sel.id};
           const set=(k,v)=>setCtrDraft({...c,[k]:v});
-          const falta=ctrFaltando(c);
-          const tit=(t,sub)=>(<div style={{marginTop:6}}><div style={{fontSize:12,fontWeight:700,color:C.cafe,letterSpacing:"0.5px"}}>{t}</div>{sub&&<div style={{fontSize:11,color:C.oliva}}>{sub}</div>}</div>);
           const limpo=()=>{const {__id,...r}=c;return r;};
-          return(<Card>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:8}}>
-              <div style={{fontSize:12,color:C.oliva,lineHeight:1.5,flex:"1 1 260px"}}>O contrato usa o seu <b>modelo-base</b> (cláusulas gerais) e junta o <b>escopo deste cliente</b> como <i>Anexo I</i>. Valores, pagamento e datas vêm do pedido.</div>
-              <Btn sm v="ghost" onClick={()=>setBaseEd(contratoBaseAtual(config).map(x=>({...x})))}>✎ Editar modelo-base</Btn>
-            </div>
-            {tit("Partes")}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-              <Inp label="Contratante (razão social ou nome)" value={c.contratanteNome} onChange={v=>set("contratanteNome",v)}/>
-              <Inp label="CPF/CNPJ da contratante" value={c.contratanteDoc} onChange={v=>set("contratanteDoc",v)}/>
-              <div style={{gridColumn:"1/-1"}}><Inp label="Endereço da contratante" value={c.contratanteEndereco} onChange={v=>set("contratanteEndereco",v)}/></div>
-              <Inp label="Representante (quando empresa)" value={c.representante} onChange={v=>set("representante",v)} placeholder="Nome de quem assina pela empresa"/>
-              <Inp label="Seu endereço (contratada)" value={c.contratadaEndereco} onChange={v=>set("contratadaEndereco",v)} placeholder="Fica salvo para os próximos"/>
-            </div>
-            {tit("Escopo desta contratação","Sai no Anexo I — uma linha por item; comece com “- ” para virar lista")}
-            <Inp label="Descrição dos serviços" value={c.servicos} onChange={v=>set("servicos",v)} rows={3}/>
-            <Inp label="Atividades e entregas previstas" value={c.entregas} onChange={v=>set("entregas",v)} rows={4} placeholder={"- Diagnóstico da rotina comercial\n- Manual do processo de vendas\n- 2 treinamentos com a equipe"}/>
-            <Inp label="Prazos e etapas de execução" value={c.prazos} onChange={v=>set("prazos",v)} rows={3} placeholder={"- Etapa 1 (dez/26): diagnóstico\n- Etapa 2 (jan/27): implantação"}/>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-              <Sel label="Modalidade de atendimento" value={c.modalidade} onChange={v=>set("modalidade",v)} options={["","On-line","Presencial","Híbrida"]}/>
-              <div/>
-            </div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-              <Inp label="Responsabilidades específicas — sua parte (opcional)" value={c.respContratada} onChange={v=>set("respContratada",v)} rows={2}/>
-              <Inp label="Responsabilidades específicas — cliente (opcional)" value={c.respContratante} onChange={v=>set("respContratante",v)} rows={2}/>
-            </div>
-            <Inp label="Propriedade e uso dos materiais (opcional)" value={c.propriedade} onChange={v=>set("propriedade",v)} rows={2} placeholder="Ex.: o manual poderá ser usado e alterado pela contratante para uso interno; a metodologia segue sendo da contratada."/>
-            <div style={{background:C.linho,borderRadius:6,padding:"8px 12px",fontSize:12,color:C.cafe}}>
-              <b>Condições comerciais (vêm do pedido):</b>
-              <ul style={{margin:"4px 0 0 18px",padding:0}}>{ctrCondicoes(sel).map((x,i)=><li key={i}>{x}</li>)}</ul>
-            </div>
-            <Inp label="Condições comerciais — complemento (opcional)" value={c.condicoesExtra} onChange={v=>set("condicoesExtra",v)} rows={2} placeholder="Ex.: 50% na assinatura e 50% na entrega do manual."/>
-            <Inp label="Observações do escopo (opcional)" value={c.obs} onChange={v=>set("obs",v)} rows={2}/>
-            {tit("Assinatura")}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
-              <Inp label="Foro (cidade/UF)" value={c.foro} onChange={v=>set("foro",v)} placeholder="Ex.: Campinas/SP"/>
-              <Inp label="Cidade da assinatura" value={c.cidade} onChange={v=>set("cidade",v)}/>
-              <Inp label="Data" type="date" value={c.data} onChange={v=>set("data",v)}/>
-            </div>
-            {falta.length>0&&<div style={{marginTop:10,fontSize:11.5,color:"#8A6D00",background:"#FFF6D6",borderRadius:6,padding:"7px 10px"}}>Ainda falta: {falta.join(", ")}. No documento aparece “[a preencher]”.</div>}
-            <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginTop:12}}>
+          return(<Card><ContratoEscopoForm c={c} set={set} condicoes={ctrCondicoes(sel)} onEditarBase={()=>setBaseEd(true)}
+            aviso={<>O contrato usa o seu <b>modelo-base</b> (cláusulas gerais) e junta o <b>escopo deste cliente</b> como <i>Anexo I</i>. Valores, pagamento e datas vêm do pedido.</>}
+            botoes={<>
               <Btn v="ghost" onClick={()=>{salvarCtr(sel,limpo());}}>Salvar</Btn>
               <Btn v="ghost" onClick={()=>{salvarCtr(sel,limpo());setTimeout(()=>gerarContratoBase({...sel,contrato:limpo()}),200);}}>🖨️ Salvar e imprimir</Btn>
               <Btn onClick={()=>{salvarCtr(sel,limpo());setTimeout(()=>gerarContratoBase({...sel,contrato:limpo()},"pdf"),200);}}>📄 Salvar e gerar PDF</Btn>
-            </div>
-          </Card>);})()}
+            </>}/></Card>);})()}
 
         {subTab==="dados"&&<Card>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"5px 12px"}}>
@@ -14029,31 +14097,7 @@ const ConsultoriaPedidos=({consultoria,setConsultoria,finance,setFinance,comprom
         </Card>}
       </>}
 
-      {baseEd&&<Modal title="✎ Modelo-base do contrato" onClose={()=>setBaseEd(null)} wide>
-        <div style={{fontSize:12,color:C.oliva,marginBottom:10,lineHeight:1.5}}>Estas cláusulas valem para todos os contratos. O que muda por cliente vai na aba <b>📑 Contrato</b> do pedido. Use <b>{"{foro}"}</b> onde o foro deve aparecer. Linhas começando com “- ” viram lista.</div>
-        <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          {baseEd.map((cl,i)=>(<div key={i} style={{border:`1px solid ${C.areia}`,borderRadius:6,padding:"8px 10px"}}>
-            <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:6}}>
-              <b style={{fontSize:11,color:C.oliva,whiteSpace:"nowrap"}}>Cláusula {i+1} —</b>
-              <input value={cl.t} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,t:e.target.value}:x))} style={{flex:1,padding:"5px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13}}/>
-              <button title="Subir" disabled={i===0} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i-1],n[i]]=[n[i],n[i-1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▲</button>
-              <button title="Descer" disabled={i===baseEd.length-1} onClick={()=>setBaseEd(b=>{const n=[...b];[n[i+1],n[i]]=[n[i],n[i+1]];return n;})} style={{border:"none",background:"none",cursor:"pointer"}}>▼</button>
-              <button title="Remover" onClick={()=>{if(window.confirm(`Remover a cláusula "${cl.t}"?`))setBaseEd(b=>b.filter((_,j)=>j!==i));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho}}>✕</button>
-            </div>
-            <textarea value={cl.x} onChange={e=>setBaseEd(b=>b.map((x,j)=>j===i?{...x,x:e.target.value}:x))} rows={Math.min(14,Math.max(3,String(cl.x).split("\n").length+1))} style={{width:"100%",boxSizing:"border-box",padding:"6px 8px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:12,fontFamily:"inherit",lineHeight:1.5}}/>
-          </div>))}
-        </div>
-        <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"space-between",flexWrap:"wrap"}}>
-          <div style={{display:"flex",gap:8}}>
-            <Btn sm v="ghost" onClick={()=>setBaseEd(b=>[...b,{t:"Nova cláusula",x:""}])}>+ Cláusula</Btn>
-            <Btn sm v="ghost" onClick={()=>{if(window.confirm("Voltar ao modelo original (o do seu arquivo)?"))setBaseEd(CONTRATO_BASE_PADRAO.map(x=>({...x})));}}>↺ Modelo original</Btn>
-          </div>
-          <div style={{display:"flex",gap:8}}>
-            <Btn v="ghost" onClick={()=>setBaseEd(null)}>Cancelar</Btn>
-            <Btn onClick={()=>{if(!setConfig){alert("Não consegui salvar aqui.");return;}setConfig(prev=>({...prev,consultoria:{...(prev.consultoria||configConsul),contratoBase:baseEd.filter(x=>String(x.t).trim()||String(x.x).trim())}}));showSavedGlobal("Modelo-base salvo!");setBaseEd(null);}}>Salvar modelo</Btn>
-          </div>
-        </div>
-      </Modal>}
+      {baseEd&&<ContratoBaseEditor config={config} setConfig={setConfig} onClose={()=>setBaseEd(null)}/>}
 
       {/* MODAL PEDIDO */}
       {modal==="pedido"&&<Modal title={form.orcamento?(form.id?"Editar Orçamento":"Novo Orçamento"):(form.id?"Editar Pedido":"Novo Pedido")} onClose={()=>setModal(null)} wide>
@@ -18081,6 +18125,208 @@ const orcMigrarLegado=(o)=>{
 };
 const ORC_DESTINOS={metodo:"Projeto Método CONTÍNUA",implantacao:"Implantação do sistema",pedido:"Pedido (avulso, sem projeto)"};
 const orcValidadeTxt=(o)=>{const base=o.dataEnvio||o.criadoEm||pcHoje();const d=new Date(base+"T00:00");d.setDate(d.getDate()+(Number(o.orcamento.validadeDias)||15));return d.toLocaleDateString("pt-BR");};
+// ═══ CONTRATOS (Consultoria) — lista e preenchimento, no mesmo jeito dos Orçamentos ═══
+const CTR_STATUS=["Rascunho","Enviado","Assinado","Encerrado"];
+const CTR_COR={Rascunho:["#EEE9E2","#6B5B4B"],Enviado:["#E3ECF7","#2E4E7A"],Assinado:["#DDF0E6","#1F7A4D"],Encerrado:["#EDE7F2","#5B4A6B"]};
+const CtrChip=({t,sm})=>{const c=CTR_COR[t]||["#EEE","#555"];return <span style={{background:c[0],color:c[1],borderRadius:20,padding:sm?"2px 8px":"3px 11px",fontSize:sm?10:11,fontWeight:700,whiteSpace:"nowrap"}}>{t}</span>;};
+const _hTxt=(h)=>{h=Number(h)||0;const hh=Math.floor(h),mm=Math.round((h-hh)*60);return `${hh}h${mm?String(mm).padStart(2,"0"):""}`;};
+const ctrCondDePedido=(p,cc)=>{const l=[];const porHora=p.tipoCobranca==="Por hora"||["Por medição","Pacote de horas"].includes(p.tipo);
+  if(p.tipo)l.push(`Modalidade de contratação: ${p.tipo}${p.tipoCobranca?` (cobrança: ${p.tipoCobranca})`:""}.`);
+  if(porHora&&Number(p.valorHora)>0)l.push(`Valor por hora: ${fmtBRL(Number(p.valorHora))}.`);
+  if(Number(p.valor)>0&&!(porHora&&p.tipoCobranca!=="Pacote"))l.push(`Valor ${p.tipo==="Fixo mensal"?"mensal":"total"}: ${fmtBRL(Number(p.valor))}.`);
+  if(Number(p.horasContratadas)>0)l.push(`Horas contratadas: ${_hTxt(p.horasContratadas)}.`);
+  l.push(`Forma de pagamento: ${p.formaPag||"PIX"}${(!p.formaPag||p.formaPag==="PIX")?` — ${cc.pixNome||"Simara Ap. de Souza Lobui"}, chave ${cc.pixChave||"357.252.138.62"}`:""}.`);
+  if(p.tipo==="Fixo mensal"&&p.diaEmissao)l.push(`Vencimento: todo dia ${p.diaEmissao} de cada mês.`);
+  if(p.dataVencimento)l.push(`Vencimento: ${fmtDate(p.dataVencimento)}.`);
+  if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataFim?` · término: ${fmtDate(p.dataFim)}`:" · prazo indeterminado"}.`);
+  return l;};
+const ctrCondDeProjeto=(p,cc)=>{const l=[];
+  if(Number(p.valor)>0)l.push(`Valor total do projeto: ${fmtBRL(Number(p.valor))}.`);
+  l.push(`Forma de pagamento: ${p.formaPag||"PIX"}${(!p.formaPag||p.formaPag==="PIX")?` — ${cc.pixNome||"Simara Ap. de Souza Lobui"}, chave ${cc.pixChave||"357.252.138.62"}`:""}.`);
+  if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataPrevista?` · previsão de conclusão: ${fmtDate(p.dataPrevista)}`:""}.`);
+  return l;};
+
+const Contratos=({contratos=[],setContratos,clients=[],consultoria=[],projetosContinua=[],config,setConfig})=>{
+  const cc=(config&&config.consultoria)||{};
+  const [edit,setEdit]=useState(null);
+  const [sujo,setSujo]=useState(false);
+  const [filtro,setFiltro]=useState("Abertos");
+  const [busca,setBusca]=useState("");
+  const [baseEd,setBaseEd]=useState(false);
+  const [docBusy,setDocBusy]=useState(false);
+  const [docPrev,setDocPrev]=useState(null);
+  const abertoSt=["Rascunho","Enviado"];
+  const lista=contratos.filter(o=>(filtro==="Todos"||(filtro==="Abertos"?abertoSt.includes(o.status):o.status===filtro))&&(`${o.clienteNome} ${o.id} ${(o.c||{}).servicos||""}`).toLowerCase().includes(busca.toLowerCase())).sort((a,b)=>String(b.criadoEm||"").localeCompare(String(a.criadoEm||""))||String(b.id).localeCompare(String(a.id)));
+  const cont=st=>contratos.filter(o=>st==="Abertos"?abertoSt.includes(o.status):st==="Todos"?true:o.status===st).length;
+  const proximoId=()=>{const m=contratos.reduce((a,o)=>{const n=parseInt(String(o.id||"").replace(/\D/g,""),10);return Number.isFinite(n)&&n>a?n:a;},0);return `CTR-${String(Math.max(m,contratos.length)+1).padStart(3,"0")}`;};
+  const novo=()=>({id:"",criadoEm:today,status:"Rascunho",clienteNome:"",clientId:"",phone:"",vinculo:null,condTexto:"",c:{...ctrPadrao({},null,cc)}});
+  const setC=(k,v)=>{setEdit(e=>({...e,c:{...e.c,[k]:v}}));setSujo(true);};
+  const escolherCliente=(nome)=>{
+    const cli=clients.find(x=>norm(x.name)===norm(nome));
+    setEdit(e=>{const base=cli?ctrPadrao({clienteNome:cli.name},cli,cc):null;
+      return{...e,clienteNome:nome,clientId:cli?cli.id:"",phone:e.phone||(cli&&cli.phone)||"",
+        c:base?{...e.c,contratanteNome:e.c.contratanteNome||base.contratanteNome,contratanteDoc:e.c.contratanteDoc||base.contratanteDoc,contratanteEndereco:e.c.contratanteEndereco||base.contratanteEndereco,representante:e.c.representante||base.representante}:e.c};});
+    setSujo(true);
+  };
+  // opções para vincular: pedidos e projetos CONTÍNUA (do cliente escolhido primeiro)
+  const opcoesVinculo=(()=>{const nm=norm(edit?edit.clienteNome:"");
+    const peds=consultoria.filter(p=>!p.orcamento&&p.status!=="Cancelado").map(p=>({tipo:"pedido",id:p.id,rot:`📋 Pedido — ${p.clienteNome} · ${p.servico||""} · ${p.tipo||""}`,meu:norm(p.clienteNome)===nm}));
+    const projs=projetosContinua.map(p=>({tipo:"projeto",id:p.id,rot:`🧭 Projeto CONTÍNUA — ${p.clienteNome} · ${p.nome}`,meu:norm(p.clienteNome)===nm}));
+    return [...peds,...projs].sort((a,b)=>(b.meu?1:0)-(a.meu?1:0));})();
+  const vincular=(chave)=>{
+    if(!chave){setEdit(e=>({...e,vinculo:null}));setSujo(true);return;}
+    const [tipo,id]=chave.split("|");
+    if(tipo==="pedido"){const p=consultoria.find(x=>x.id===id);if(!p)return;const cli=clients.find(c=>c.id===p.clientId)||clients.find(c=>norm(c.name)===norm(p.clienteNome));
+      const base={...ctrPadrao(p,cli,cc),...(p.contrato||{})};
+      setEdit(e=>({...e,vinculo:{tipo,id,rot:`Pedido — ${p.servico||""}`},clienteNome:e.clienteNome||p.clienteNome,clientId:e.clientId||(cli&&cli.id)||"",phone:e.phone||(cli&&cli.phone)||"",valor:Number(p.valor)||e.valor||"",
+        condTexto:ctrCondDePedido(p,cc).join("\n"),c:{...e.c,...Object.fromEntries(Object.entries(base).filter(([k,v])=>String(v||"").trim()&&!String((e.c||{})[k]||"").trim()))}}));
+    }else{const p=projetosContinua.find(x=>x.id===id);if(!p)return;const cli=clients.find(c=>c.id===p.clientId)||clients.find(c=>norm(c.name)===norm(p.clienteNome));
+      const b=ctrPadrao({clienteNome:p.clienteNome,empresaTerceira:p.empresa,clienteCpfCnpj:cli&&cli.cpfCnpj},cli,cc);
+      const base={...b,representante:p.responsavel||b.representante,servicos:`Projeto "${p.nome}" — Método CONTÍNUA${p.nivel?` (nível ${p.nivel})`:""}.${p.objetivo?`\nObjetivo principal: ${p.objetivo}`:""}`,
+        prazos:[p.dataInicio&&`- Início: ${fmtDate(p.dataInicio)}`,`- Previsão de conclusão: ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}`].filter(Boolean).join("\n"),...(p.contrato||{})};
+      setEdit(e=>({...e,vinculo:{tipo,id,rot:`Projeto CONTÍNUA — ${p.nome}`},clienteNome:e.clienteNome||p.clienteNome,clientId:e.clientId||(cli&&cli.id)||"",phone:e.phone||(cli&&cli.phone)||"",valor:Number(p.valor)||e.valor||"",
+        condTexto:ctrCondDeProjeto(p,cc).join("\n"),c:{...e.c,...Object.fromEntries(Object.entries(base).filter(([k,v])=>String(v||"").trim()&&!String((e.c||{})[k]||"").trim()))}}));
+    }
+    setSujo(true);
+  };
+  const guardar=(rec)=>{const id=rec.id||proximoId();const r={...rec,id};
+    setContratos(prev=>prev.some(x=>x.id===id)?prev.map(x=>x.id===id?r:x):[...prev,r]);
+    ctrGuardarPadroes(setConfig,r.c||{},cc);
+    setEdit(r);setSujo(false);return r;};
+  const salvar=()=>{if(!String(edit.clienteNome||"").trim()){alert("Informe o cliente.");return null;}const r=guardar(edit);showSavedGlobal("Contrato salvo!");return r;};
+  const excluir=(o)=>{if(!window.confirm(`Excluir o contrato ${o.id} de ${o.clienteNome}?`))return;setContratos(prev=>prev.filter(x=>x.id!==o.id));};
+  const mudarStatus=(st)=>{const r=guardar({...edit,status:st,...(st==="Assinado"&&!edit.assinadoEm?{assinadoEm:today}:{})});showSavedGlobal(`Contrato marcado como ${st}.`);return r;};
+  const montar=(rec)=>{
+    const condicoes=String(rec.condTexto||"").split("\n").map(s=>s.replace(/^[-•]\s*/,"").trim()).filter(Boolean);
+    const rodape=`<div class="ftr">Simara Ap. de Souza Lobui · Consultoria Comercial e Administrativa${cc.telefone?` · Tel: ${cc.telefone}`:(config&&config.whatsapp?` · WhatsApp: ${config.whatsapp}`:"")}</div>`;
+    const html=ctrMontarHtml({c:{...rec.c,cpfContratada:cc.cpfContratada},base:contratoBaseAtual(config),condicoes,numero:rec.id||"—",nomeDoc:rec.clienteNome,rodape,estilos:pcDocStyles});
+    return{html,titulo:`Contrato ${rec.id}`,arquivo:`Contrato ${rec.id} ${rec.clienteNome}`,legenda:`Olá, ${String(rec.clienteNome||"").split(" ")[0]}! Segue o contrato de prestação de serviços (${rec.id}) para sua leitura e assinatura. 🤎\n*Simara Lobui · Consultoria*`,tel:rec.phone};
+  };
+  const carregarScript=(src,teste)=>new Promise((res,rej)=>{if(teste())return res();const s=document.createElement("script");s.src=src;s.onload=()=>teste()?res():rej(new Error("biblioteca não iniciou"));s.onerror=()=>rej(new Error("sem conexão"));document.head.appendChild(s);});
+  const htmlParaCanvas=async(html)=>{
+    const fr=document.createElement("iframe");fr.setAttribute("aria-hidden","true");
+    fr.style.cssText="position:fixed;left:-10000px;top:0;width:794px;height:1200px;border:0;";
+    document.body.appendChild(fr);
+    try{await new Promise(res=>{fr.onload=()=>res();fr.srcdoc=html;});
+      const doc=fr.contentDocument;if(doc.fonts&&doc.fonts.ready)await doc.fonts.ready;await new Promise(r=>setTimeout(r,200));
+      const h=Math.max(doc.body.scrollHeight,doc.documentElement.scrollHeight);fr.style.height=h+"px";
+      return await window.html2canvas(doc.body,{scale:2,backgroundColor:"#ffffff",useCORS:true,windowWidth:794,windowHeight:h});
+    }finally{document.body.removeChild(fr);}
+  };
+  const gerarDoc=async(saida)=>{
+    const rec=salvar();if(!rec)return;
+    const d=montar(rec);
+    if(saida==="print"){const w=window.open("","_blank");if(w){w.document.write(d.html);w.document.close();setTimeout(()=>w.print(),600);}else alert("O navegador bloqueou a janela. Permita pop-ups e tente de novo.");return;}
+    setDocBusy(true);
+    try{
+      await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",()=>!!window.html2canvas);
+      await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",()=>!!(window.jspdf&&window.jspdf.jsPDF));
+      const canvas=await htmlParaCanvas(d.html);
+      const base=String(d.arquivo).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"");
+      const pdf=new window.jspdf.jsPDF({unit:"pt",format:"a4",compress:true});
+      const pw=pdf.internal.pageSize.getWidth(),ph=pdf.internal.pageSize.getHeight();
+      const imgH=canvas.height*pw/canvas.width;const img=canvas.toDataURL("image/jpeg",0.92);
+      let y=0,pg=0;while(y<imgH-2){if(pg>0)pdf.addPage();pdf.addImage(img,"JPEG",0,-y,pw,imgH);y+=ph;pg++;}
+      const file=new File([pdf.output("blob")],`${base}.pdf`,{type:"application/pdf"});
+      setDocPrev({titulo:d.titulo,file,prev:canvas.toDataURL("image/jpeg",0.6),texto:d.legenda,tel:waNumero(d.tel)});
+    }catch(e){alert("Não consegui gerar o arquivo ("+((e&&e.message)||"erro")+"). Confira a internet ou use “Imprimir”.");}
+    setDocBusy(false);
+  };
+  const baixarDoc=()=>{if(!docPrev)return;const url=URL.createObjectURL(docPrev.file);const a=document.createElement("a");a.href=url;a.download=docPrev.file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);};
+  const enviarDoc=async()=>{const d=docPrev;if(!d)return;
+    try{if(waEhCelular()&&navigator.canShare&&navigator.canShare({files:[d.file]})){await navigator.share({files:[d.file],text:d.texto});setDocPrev(null);return;}}catch(e){if(e&&e.name==="AbortError")return;}
+    baixarDoc();
+    if(!d.tel||d.tel==="55"){alert("Cliente sem WhatsApp cadastrado — o arquivo foi baixado, é só anexar na conversa.");setDocPrev(null);return;}
+    waAbrirUrl(`https://wa.me/${d.tel}?text=${encodeURIComponent(d.texto)}`,"_blank");showSavedGlobal("Arquivo baixado — anexe na conversa do WhatsApp.");};
+
+  // ───── TELA DE EDIÇÃO ─────
+  if(edit){
+    const cond=String(edit.condTexto||"").split("\n").map(s=>s.replace(/^[-•]\s*/,"").trim()).filter(Boolean);
+    return(<div className="fade" style={{padding:24}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:14}}>
+        <Btn sm v="ghost" onClick={()=>{if(sujo&&!window.confirm("Há alterações não salvas. Sair mesmo assim?"))return;setEdit(null);setSujo(false);}}>← Voltar para a lista</Btn>
+        <div style={{display:"flex",gap:8,alignItems:"center"}}><span style={{fontSize:11,fontWeight:700,color:C.oliva,textTransform:"uppercase"}}>{edit.id||"Novo contrato"}</span><CtrChip t={edit.status}/></div>
+      </div>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
+        {edit.status==="Rascunho"&&<Btn sm v="ghost" onClick={()=>mudarStatus("Enviado")}>📤 Marcar como enviado</Btn>}
+        {edit.status!=="Assinado"&&edit.status!=="Encerrado"&&<Btn sm v="oliva" onClick={()=>mudarStatus("Assinado")}>✍️ Assinado</Btn>}
+        {edit.status==="Assinado"&&<Btn sm v="ghost" onClick={()=>mudarStatus("Encerrado")}>🏁 Encerrar</Btn>}
+        {edit.status!=="Rascunho"&&<Btn sm v="ghost" onClick={()=>mudarStatus("Rascunho")}>↩ Voltar para rascunho</Btn>}
+        {edit.assinadoEm&&<span style={{fontSize:12,color:"#1F7A4D",alignSelf:"center"}}>✓ assinado em {fmtDate(edit.assinadoEm)}</span>}
+      </div>
+      <Divider label="Cliente"/>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginBottom:10}}>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <label style={{fontSize:11,fontWeight:600,letterSpacing:"0.8px",color:C.oliva,textTransform:"uppercase"}}>Cliente</label>
+          <input list="ctr-clientes" value={edit.clienteNome} onChange={e=>escolherCliente(e.target.value)} placeholder="Digite ou escolha" style={{background:C.branco,border:`1.5px solid ${C.areia}`,borderRadius:3,padding:"9px 13px",fontSize:13,color:C.cafe}}/>
+          <datalist id="ctr-clientes">{clients.map(c=><option key={c.id} value={c.name}/>)}</datalist>
+        </div>
+        <Inp label="WhatsApp (para enviar o PDF)" value={edit.phone} onChange={v=>{setEdit(e=>({...e,phone:v}));setSujo(true);}}/>
+      </div>
+      <div style={{background:C.linho,borderRadius:8,padding:"10px 12px",marginBottom:10}}>
+        <div style={{fontSize:11,color:C.oliva,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.6px",marginBottom:6}}>Puxar dados de um pedido ou projeto (opcional)</div>
+        <select value={edit.vinculo?`${edit.vinculo.tipo}|${edit.vinculo.id}`:""} onChange={e=>vincular(e.target.value)} style={{width:"100%",padding:"8px 10px",border:`1.5px solid ${C.areia}`,borderRadius:4,fontSize:13,background:"#fff",color:C.cafe}}>
+          <option value="">— contrato avulso (preencho tudo aqui) —</option>
+          {opcoesVinculo.map(o=><option key={o.tipo+o.id} value={`${o.tipo}|${o.id}`}>{o.meu?"★ ":""}{o.rot}</option>)}
+        </select>
+        <div style={{fontSize:11,color:C.oliva,marginTop:4}}>Ao escolher, o contrato já vem com o serviço, os prazos e as condições comerciais daquele pedido/projeto — tudo continua editável aqui.</div>
+      </div>
+      <Divider label="Contrato"/>
+      <ContratoEscopoForm c={edit.c||{}} set={setC} condicoes={cond} onEditarBase={()=>setBaseEd(true)}
+        aviso={<>Cláusulas gerais do seu <b>modelo-base</b> + o <b>escopo deste cliente</b>, que sai como <i>Anexo I</i>.</>}/>
+      <div style={{marginTop:8}}><Inp label="Condições comerciais e financeiras (uma por linha — aparecem na lista acima e no Anexo I)" value={edit.condTexto} onChange={v=>{setEdit(e=>({...e,condTexto:v}));setSujo(true);}} rows={4} placeholder={"Valor total: R$ 2.400,00\nForma de pagamento: PIX\n50% na assinatura e 50% na entrega"}/></div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginTop:14}}>
+        <Btn v="ghost" onClick={salvar}>Salvar</Btn>
+        <Btn v="ghost" onClick={()=>gerarDoc("print")}>🖨️ Imprimir</Btn>
+        <Btn disabled={docBusy} onClick={()=>gerarDoc("pdf")}>{docBusy?"⏳ Gerando…":"📄 PDF / enviar"}</Btn>
+      </div>
+      {baseEd&&<ContratoBaseEditor config={config} setConfig={setConfig} onClose={()=>setBaseEd(false)}/>}
+      {docPrev&&<Modal title={`📤 Enviar — ${docPrev.titulo}`} onClose={()=>setDocPrev(null)} z={260}>
+        <div style={{maxHeight:"48vh",overflow:"auto",border:`1px solid ${C.areia}`,borderRadius:6,background:"#fff"}}><img src={docPrev.prev} alt="Prévia do contrato" style={{width:"100%",display:"block"}}/></div>
+        <div style={{fontSize:11,color:C.oliva,margin:"8px 0 10px"}}>📎 {docPrev.file.name}</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setDocPrev(null)}>Cancelar</Btn><Btn v="ghost" onClick={baixarDoc}>⬇ Baixar</Btn><Btn onClick={enviarDoc}>📤 Enviar pelo WhatsApp</Btn></div>
+      </Modal>}
+    </div>);
+  }
+
+  // ───── LISTA ─────
+  return(<div className="fade" style={{padding:24}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:14}}>
+      <div>
+        <div style={{fontSize:12,color:C.oliva}}>Contratos de prestação de serviços — o modelo-base é o mesmo para todos; o escopo é de cada cliente.</div>
+        <div style={{fontSize:12,color:C.cafe,marginTop:2}}>Em aberto: <b>{cont("Abertos")}</b> · Assinados: <b>{cont("Assinado")}</b></div>
+      </div>
+      <div style={{display:"flex",gap:8}}>
+        <Btn v="ghost" onClick={()=>setBaseEd(true)}>✎ Modelo-base</Btn>
+        <Btn onClick={()=>{setEdit(novo());setSujo(false);}}>＋ Novo contrato</Btn>
+      </div>
+    </div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12,alignItems:"center"}}>
+      {["Abertos","Assinado","Encerrado","Todos"].map(f=><button key={f} onClick={()=>setFiltro(f)} style={{padding:"5px 13px",borderRadius:20,border:`1.5px solid ${filtro===f?C.cafe:C.areia}`,background:filtro===f?C.cafe:"transparent",color:filtro===f?"#fff":C.cafe,fontSize:12,cursor:"pointer"}}>{f==="Assinado"?"Assinados":f==="Encerrado"?"Encerrados":f} ({cont(f)})</button>)}
+      <input value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Buscar cliente ou nº…" style={{flex:"1 1 160px",padding:"6px 10px",border:`1.5px solid ${C.areia}`,borderRadius:3,fontSize:12}}/>
+    </div>
+    {lista.length===0&&<div style={{textAlign:"center",padding:"36px 10px",color:C.oliva,fontStyle:"italic",fontFamily:"'Cormorant Garamond',serif",fontSize:15}}>Nenhum contrato aqui ainda ✦</div>}
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      {lista.map(o=>{const falta=ctrFaltando(o.c||{});return(
+        <Card key={o.id} style={{padding:"12px 16px"}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+            <div style={{minWidth:0}}>
+              <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:14}}>{o.clienteNome}</b><CtrChip t={o.status} sm/></div>
+              <div style={{fontSize:12,color:C.oliva,marginTop:2}}>{o.id} · {fmtDate(o.criadoEm)}{o.vinculo?` · ${o.vinculo.tipo==="projeto"?"🧭":"📋"} ${o.vinculo.rot}`:" · avulso"}</div>
+              <div style={{fontSize:11,color:falta.length?"#8A6D00":C.oliva}}>{falta.length?`Falta: ${falta.slice(0,3).join(", ")}${falta.length>3?"…":""}`:"✓ tudo preenchido"}{o.assinadoEm?` · assinado em ${fmtDate(o.assinadoEm)}`:""}</div>
+            </div>
+            {Number(o.valor)>0&&<div style={{fontSize:18,fontFamily:"'Playfair Display',serif",fontWeight:700,color:C.cafe}}>{fmtBRL(Number(o.valor))}</div>}
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:10}}>
+            <Btn sm v="ghost" onClick={()=>{setEdit(o);setSujo(false);}}>✎ Abrir / editar</Btn>
+            <Btn sm v="danger" onClick={()=>excluir(o)}>🗑</Btn>
+          </div>
+        </Card>);})}
+    </div>
+    {baseEd&&<ContratoBaseEditor config={config} setConfig={setConfig} onClose={()=>setBaseEd(false)}/>}
+  </div>);
+};
+
 const Orcamentos = ({orcamentos=[],setOrcamentos,clients=[],setClients,setConsultoria,config,implantacoes=[],setImplantacoes}) => {
   const [edit,setEdit]=useState(null);
   const [sujo,setSujo]=useState(false);
@@ -18572,6 +18818,7 @@ function App() {
   const [notasDia, setNotasDia]=useStorage("notasDia", {});
   JN_ESTADO.jornada=jornada;JN_ESTADO.compromissos=compromissos;
   const [orcamentos, setOrcamentos]=useStorage("orcamentos", []);
+  const [contratos, setContratos]=useStorage("contratos", []);
   const [obras, setObras]=useStorage("obras", []);
   const [obrasFotos, setObrasFotos]=useStorage("obrasFotos", []);
   const [projetosContinua, setProjetosContinua]=useStorage("projetosContinua", []);
@@ -18796,7 +19043,7 @@ function App() {
           {view==="cad_dep" &&<Config modo="cadastros" initialTab="depoimentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_prod" &&<Config modo="cadastros" initialTab="producao" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_pag" &&<Config modo="cadastros" initialTab="pagamentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
-          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} setConfig={setConfig}/>}
+          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_ctr:"contratos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} contratos={contratos} setContratos={setContratos} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} setConfig={setConfig}/>}
           {view==="portal_next"  &&<PortalNextAdmin cfg={portalCfg} setCfg={setPortalCfg} info={portalNext.info} retornos={portalNext.retornos} implantacoes={implantacoes}/>}
           {view==="cad_diario"   &&<DiarioProjetos registros={diarioProjetos} setRegistros={setDiarioProjetos} clients={clients} implantacoes={implantacoes} projetosContinua={projetosContinua}/>}
           {view==="rel_cons"     &&<RelVendas linha="Consultoria" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
