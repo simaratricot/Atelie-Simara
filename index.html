@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v190 · 2026-12-09 modulo-contratos";
+const APP_BUILD = "v191 · 2026-12-09 contrato-no-projeto";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -1488,7 +1488,6 @@ const NAV = [
   {k:"consultoria",i:"💼",l:"Consultoria"},
   {k:"cons_prospec",i:"📡",l:"Prospecção Comercial"},
   {k:"cons_orc",i:"📋",l:"Orçamentos"},
-  {k:"cons_ctr",i:"📑",l:"Contratos"},
   {k:"cons_continua",i:"🧭",l:"Método CONTÍNUA — Projetos"},
   {k:"cons_implant",i:"🖥️",l:"Implantação e Treinamento"},
   {k:"cons_pedidos",i:"📑",l:"Pedidos e atendimentos"},
@@ -1503,7 +1502,7 @@ const NAV_BY_KEY=Object.fromEntries(NAV.map(n=>[n.k,n]));
 const NAV_GROUPS=[
   {label:"Início",items:[NAV_BY_KEY.dashboard]},
   {label:"Artesanato",items:[NAV_BY_KEY.painelArt,NAV_BY_KEY.site,NAV_BY_KEY.products,NAV_BY_KEY.promocoes,NAV_BY_KEY.modelos,NAV_BY_KEY.orders,NAV_BY_KEY.production,NAV_BY_KEY.stock,NAV_BY_KEY.orcamento,NAV_BY_KEY.rel_art]},
-  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_ctr,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
+  {label:"Consultoria",items:[NAV_BY_KEY.cons_prospec,NAV_BY_KEY.cons_orc,NAV_BY_KEY.cons_continua,NAV_BY_KEY.cons_implant,NAV_BY_KEY.cons_pedidos,NAV_BY_KEY.cad_diario,NAV_BY_KEY.portal_next,NAV_BY_KEY.rel_cons]},
   {label:"Obras",items:[NAV_BY_KEY.obras,NAV_BY_KEY.rel_obras]},
   {label:"Financeiro",items:[NAV_BY_KEY.fin_receber,NAV_BY_KEY.fin_pagar,NAV_BY_KEY.fin_cartoes,NAV_BY_KEY.fin_fluxo,NAV_BY_KEY.reports]},
   {label:"Cadastros",items:["cad_part","cad_cat","cad_centros","cad_frases","cad_banners","cad_dep","cad_prod","cad_pag"].map(k=>NAV_BY_KEY[k])},
@@ -9066,6 +9065,11 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
   const [selId,setSelId]=useState(null);
   const [tab,setTab]=useState("resumo");
   const [ctrAberto,setCtrAberto]=useState(false);
+  // dá número aos projetos que ainda não têm (na ordem de criação; o mesmo em qualquer aparelho)
+  useEffect(()=>{
+    if(!setProjetos||!projetos.some(x=>x&&!(Number(x.numero)>0)))return;
+    setProjetos(prev=>{let max=prev.reduce((a,x)=>Math.max(a,Number(x&&x.numero)||0),0);return prev.map(x=>x&&!(Number(x.numero)>0)?{...x,numero:++max}:x);});
+  },[projetos.length]);
   const [ctrRasc,setCtrRasc]=useState(null);
   const [ctrBaseEd,setCtrBaseEd]=useState(false);
   const [filtro,setFiltro]=useState("ativos");
@@ -9398,17 +9402,23 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
 
   // Contrato do projeto: modelo-base da consultoria + escopo deste projeto (Anexo I)
   const ccP=(config&&config.consultoria)||{};
-  const ctrCondProjeto=(p)=>{const l=[];
-    if(Number(p.valor)>0)l.push(`Valor total do projeto: ${fmtBRL(Number(p.valor))}.`);
-    l.push(`Forma de pagamento: ${p.formaPag||"PIX"}${(!p.formaPag||p.formaPag==="PIX")?` — ${ccP.pixNome||"Simara Ap. de Souza Lobui"}, chave ${ccP.pixChave||"357.252.138.62"}`:""}.`);
+  const ctrCondProjeto=(p)=>{const l=[];const o=p.orcamento||null;
+    const val=Number(p.valor)>0?Number(p.valor):(o?pcCalcOrcamento({...pcOrcDefault(),...o}).final:0);
+    if(val>0)l.push(`Valor total do projeto: ${fmtBRL(val)}.`);
+    const fp=p.formaPag||(o&&o.formaPagamento)||"PIX";
+    l.push(`Forma de pagamento: ${fp}${fp==="PIX"?` — ${ccP.pixNome||"Simara Ap. de Souza Lobui"}, chave ${ccP.pixChave||"357.252.138.62"}`:""}.`);
+    if(o&&String(o.condicoesPagamento||"").trim())l.push(`Condições: ${String(o.condicoesPagamento).trim()}`);
     if(p.dataInicio)l.push(`Início: ${fmtDate(p.dataInicio)}${p.dataPrevista?` · previsão de conclusão: ${fmtDate(p.dataPrevista)}`:""}.`);
     return l;};
   const ctrDoProjeto=(p)=>{const cli=clients.find(c=>c.id===p.clientId)||{};
     const b=ctrPadrao({clienteNome:p.clienteNome,empresaTerceira:p.empresa,clienteCpfCnpj:cli.cpfCnpj},cli,ccP);
     return{...b,representante:p.responsavel||b.representante,
       servicos:`Projeto "${p.nome}" — Método CONTÍNUA${p.nivel?` (nível ${p.nivel})`:""}.${p.objetivo?`\nObjetivo principal: ${p.objetivo}`:""}`,
-      prazos:[p.dataInicio&&`- Início: ${fmtDate(p.dataInicio)}`,`- Previsão de conclusão: ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}`].filter(Boolean).join("\n"),
-      obs:p.obs||"",...(p.contrato||{})};};
+      prazos:[p.dataInicio&&`- Início: ${fmtDate(p.dataInicio)}`,`- Previsão de conclusão: ${p.dataPrevista?fmtDate(p.dataPrevista):"em aberto"}`,...(p.orcamento&&String(p.orcamento.cronograma||"").trim()?String(p.orcamento.cronograma).split("\n").map(l=>l.trim()).filter(Boolean).map(l=>/^[-•]/.test(l)?l:`- ${l}`):[])].filter(Boolean).join("\n"),
+      // entregas e modalidade vêm do orçamento do projeto
+      entregas:((p.orcamento&&p.orcamento.escopo)||[]).map(e=>`- ${e.texto}${e.obs?` — ${e.obs}`:""}`).join("\n"),
+      modalidade:({Online:"On-line",Presencial:"Presencial","Híbrido":"Híbrida","Híbrida":"Híbrida"})[(p.orcamento&&p.orcamento.formato)||""]||"",
+      obs:p.obs||"",...Object.fromEntries(Object.entries(p.contrato||{}).filter(([k,v])=>String(v||"").trim()))};};
   const docContrato=()=>{
     const c=ctrDoProjeto(p);
     const html=ctrMontarHtml({c:{...c,cpfContratada:ccP.cpfContratada},base:contratoBaseAtual(config),condicoes:ctrCondProjeto(p),numero:pcNumProj(p),rotuloNum:"Projeto Nº",nomeDoc:p.clienteNome,rodape:pcRodape(config),estilos:pcDocStyles});
@@ -10731,7 +10741,8 @@ const histItens=(p,finance)=>{
     ...mens.map((m,i)=>({k:"m",f:m.f,mes:m.mes,data:m.f.date||m.f.dataVencimento||"",i:100000+i}))
   ].sort((x,y)=>String(y.data).localeCompare(String(x.data))||y.i-x.i);
 };
-const pcNumProj=(p)=>String(p.id||"").slice(-5).toUpperCase();
+// Nº do projeto: sequencial, na ordem em que os projetos foram criados (001, 002…)
+const pcNumProj=(p)=>p&&Number(p.numero)>0?String(p.numero).padStart(3,"0"):String((p&&p.id)||"").slice(-5).toUpperCase();
 const PC_MESES_EXT=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const pcDocStyles=`body{font-family:'Georgia',serif;max-width:740px;margin:0 auto;color:#2C3E50;padding:30px;line-height:1.75;}
   .hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #6C8271;padding-bottom:16px;margin-bottom:24px;}
@@ -12903,15 +12914,11 @@ const Consultoria=(props)=>{
       {!fixa&&<div style={{display:"flex",gap:6,padding:"10px 14px 0",overflowX:"auto"}}>
         {tabBtn("prospec","📡 Prospecção Comercial")}
         {tabBtn("orcamentos","📋 Orçamentos")}
-        {tabBtn("contratos","📑 Contratos")}
         {tabBtn("continua","🧭 Projetos CONTÍNUA")}
         {tabBtn("implant","🖥️ Implantação Sistema")}
         {tabBtn("pedidos","📋 Pedidos e atendimentos")}
       </div>}
       <div style={{display:aba==="pedidos"?"block":"none"}}><ConsultoriaPedidos {...props}/></div>
-      <div style={{display:aba==="contratos"?"block":"none"}}>
-        <Contratos contratos={props.contratos||[]} setContratos={props.setContratos} clients={props.clients||[]} consultoria={props.consultoria||[]} projetosContinua={props.projetosContinua||[]} config={props.config} setConfig={props.setConfig}/>
-      </div>
       <div style={{display:aba==="orcamentos"?"block":"none"}}>
         <Orcamentos orcamentos={props.orcamentos||[]} setOrcamentos={props.setOrcamentos} clients={props.clients||[]} setClients={props.setClients} orders={props.orders||[]} setOrders={props.setOrders} finance={props.finance||[]} setFinance={props.setFinance} consultoria={props.consultoria||[]} setConsultoria={props.setConsultoria} obras={props.obras||[]} setObras={props.setObras} config={props.config} implantacoes={props.implantacoes||[]} setImplantacoes={props.setImplantacoes}/>
       </div>
@@ -13108,7 +13115,7 @@ const ctrMontarHtml=({c,base,condicoes,numero,rotuloNum="Nº",nomeDoc,rodape,est
       <div class="ass-box">SIMARA APARECIDA DE SOUZA LOBUI<br><b>CONTRATADA</b></div>
     </div>
     <div class="anexo">
-      <div class="hdr" style="border-bottom:none;margin-bottom:6px"><div><div class="hdr-nome" style="font-size:17px">ANEXO I — ESCOPO DA CONTRATAÇÃO</div><div class="hdr-sub">Contrato ${rotuloNum} ${numero} · ${_escH(quem)}</div></div></div>
+      <div class="hdr" style="border-bottom:none;margin-bottom:6px"><div><div class="hdr-nome" style="font-size:17px">ANEXO I — ESCOPO DA CONTRATAÇÃO</div><div class="hdr-sub">${rotuloNum==="Nº"?"Contrato Nº":rotuloNum} ${numero} · ${_escH(quem)}</div></div></div>
       ${escopo.filter(([,v])=>String(v||"").trim()).map(([l,v])=>`<div class="esc"><b>${l}</b>${multi(v)}</div>`).join("")}
       <div class="esc"><b>Condições comerciais e financeiras</b><ul>${(condicoes||[]).map(x=>`<li>${_escH(x)}</li>`).join("")}</ul>${String(c.condicoesExtra||"").trim()?multi(c.condicoesExtra):""}</div>
       <div class="ass" style="margin-top:36px"><div class="ass-box">CONTRATANTE</div><div class="ass-box">CONTRATADA</div></div>
@@ -19043,7 +19050,7 @@ function App() {
           {view==="cad_dep" &&<Config modo="cadastros" initialTab="depoimentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_prod" &&<Config modo="cadastros" initialTab="producao" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
           {view==="cad_pag" &&<Config modo="cadastros" initialTab="pagamentos" esconderAbas participantes={<Clients clients={clients} setClients={setClients} orders={orders} config={config} finance={finance}/>} config={config} setConfig={setConfig} frases={frases} setFrases={setFrases} banners={banners} setBanners={setBanners} depoimentos={depoimentos} setDepoimentos={setDepoimentos} categories={categories} setCategories={setCategories} subcategories={subcategories} setSubcategories={setSubcategories} allData={allData} finance={finance} setFinance={setFinance} contas={contas} setContas={setContas} faturas={personalFaturas} setFaturas={setPersonalFaturas} orders={orders} setOrders={setOrders} clients={clients} setClients={setClients}/>}
-          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_ctr:"contratos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} contratos={contratos} setContratos={setContratos} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} setConfig={setConfig}/>}
+          {(view==="consultoria"||view.startsWith("cons_")) &&<Consultoria abaFixa={view==="consultoria"?"prospec":({cons_prospec:"prospec",cons_orc:"orcamentos",cons_continua:"continua",cons_implant:"implant",cons_pedidos:"pedidos"})[view]} implantacoes={implantacoes} setImplantacoes={setImplantacoes} prospeccao={prospeccao} setProspeccao={setProspeccao} projetosContinua={projetosContinua} setProjetosContinua={setProjetosContinua} contratos={contratos} setContratos={setContratos} orcamentos={orcamentos} setOrcamentos={setOrcamentos} orders={orders} setOrders={setOrders} obras={obras} setObras={setObras} consultoria={consultoria} setConsultoria={setConsultoria} finance={finance} setFinance={setFinance} compromissos={compromissos} setCompromissos={setCompromissos} clients={clients} setClients={setClients} config={config} setConfig={setConfig}/>}
           {view==="portal_next"  &&<PortalNextAdmin cfg={portalCfg} setCfg={setPortalCfg} info={portalNext.info} retornos={portalNext.retornos} implantacoes={implantacoes}/>}
           {view==="cad_diario"   &&<DiarioProjetos registros={diarioProjetos} setRegistros={setDiarioProjetos} clients={clients} implantacoes={implantacoes} projetosContinua={projetosContinua}/>}
           {view==="rel_cons"     &&<RelVendas linha="Consultoria" finance={finance} orders={orders} consultoria={consultoria} projetosContinua={projetosContinua} orcamentos={orcamentos} obras={obras} implantacoes={implantacoes}/>}
