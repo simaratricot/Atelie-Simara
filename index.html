@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v194 · 2026-12-09 clausula-pagamento";
+const APP_BUILD = "v195 · 2026-12-10 pendencia-o-que-fazer";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -8872,7 +8872,7 @@ const PC_SIT_FERR=["A implantar","Em uso","Pausada"];
 // ── execução (o que foi feito de fato) ──
 const pcSalvarExec=(p,f)=>{
   const lista=p.execucoes||[];
-  const dados={data:f.data||pcHoje(),acaoId:f.acaoId||"",descricao:String(f.descricao||"").trim(),responsavel:f.responsavel||"",horas:f.horas===""||f.horas==null?"":Number(f.horas)||0,resultado:f.resultado||""};
+  const dados={data:f.data||pcHoje(),acaoId:f.acaoId||"",descricao:String(f.descricao||"").trim(),responsavel:f.responsavel||"",horas:f.horas===""||f.horas==null?"":Number(f.horas)||0,resultado:f.resultado||"",fazer:f.fazer||""};
   if(f.id&&lista.some(x=>x.id===f.id))return {...p,execucoes:lista.map(x=>x.id===f.id?{...x,...dados}:x)};
   return pcEv({...p,execucoes:[...lista,{...dados,id:uid()}]},"execucao",`Execução registrada: ${dados.descricao.slice(0,90)}`);
 };
@@ -9863,8 +9863,9 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
         <div style={{gridColumn:"1 / -1"}}><Inp label="O que foi executado" rows={2} value={form.descricao} onChange={v=>F("descricao",v)}/></div>
         <Inp label="Data" type="date" value={form.data} onChange={v=>F("data",v)}/>
         <Inp label="Horas (opcional)" type="number" value={form.horas} onChange={v=>F("horas",v)}/>
-        <Inp label="Responsável" value={form.responsavel} onChange={v=>F("responsavel",v)}/>
+        <Sel label="Responsável" value={form.responsavel||""} onChange={v=>F("responsavel",v)} options={[{v:"",l:"— escolha —"},...respOpcoes(form.responsavel,[sel&&sel.clienteNome]).map(r=>({v:r,l:r}))]}/>
         <Sel label="Ação do plano (opcional)" value={form.acaoId||""} onChange={v=>F("acaoId",v)} options={[{v:"",l:"Execução avulsa"},...((sel&&sel.acoes)||[]).map(a=>({v:a.id,l:a.acao}))]}/>
+        <div style={{gridColumn:"1 / -1"}}><Inp label="O que precisa ser feito" rows={3} value={form.fazer||""} onChange={v=>F("fazer",v)} placeholder="Próximo passo, ajuste ou tarefa que ficou"/></div>
         <div style={{gridColumn:"1 / -1"}}><Inp label="Resultado / observações" rows={2} value={form.resultado} onChange={v=>F("resultado",v)}/></div>
       </div>
       <div style={{display:"flex",gap:8,marginTop:16,justifyContent:"flex-end",flexWrap:"wrap"}}>
@@ -10571,6 +10572,7 @@ const ProjetosContinua=({projetos=[],setProjetos,clients=[],setClients,finance=[
               <div style={{fontSize:11,color:PC_EV_COR.execucao,fontWeight:700}}>{fmtDate(x.data)}{x.horas?` · ${x.horas}h`:""}{x.responsavel?` · 👤 ${x.responsavel}`:""}</div>
               <div style={{color:C.cafe,fontWeight:600,fontSize:14,marginTop:2}}>{x.descricao}</div>
               {a&&<div style={{fontSize:12,color:C.oliva,marginTop:2}}>✅ Ação: {a.acao}</div>}
+              {x.fazer&&<div style={{fontSize:12,color:C.cafe,marginTop:4,whiteSpace:"pre-line"}}><b>➡ O que fazer:</b> {x.fazer}</div>}
               {x.resultado&&<div style={{fontSize:12,color:C.cafe,marginTop:4,whiteSpace:"pre-line"}}><b>Resultado:</b> {x.resultado}</div>}
             </div>
             <div style={{display:"flex",gap:6,alignItems:"flex-start",flexWrap:"wrap"}}>
@@ -11535,6 +11537,8 @@ const IS_CATEGORIA_HORA=["Treinamento","Preparação","Validação","Retrabalho"
 const IS_MOTIVO_DIF=["👤 Cliente","💻 Sistema","🎓 Treinamento","🔄 Processo","📋 Dados","⚙️ Parametrização"];
 const IS_EXEC_ITENS=["Demonstração","Prática do usuário","Dúvidas","Correções","Validação"];
 const IS_RESP_PEND=["Cliente","Desenvolvedor","Treinamento","Simara"];
+// lista para escolher o responsável (sem precisar digitar); mantém um valor antigo diferente, se houver
+const respOpcoes=(atual,extras=[])=>[...new Set([...IS_RESP_PEND,...extras,atual].filter(x=>String(x||"").trim()))];
 // Ficha de execução (campos de texto livres, além de data/módulo/assunto/participantes)
 const IS_FICHA_CAMPOS=[["demonstrado","O que foi demonstrado e explicado"],["duvidas","Dúvidas apresentadas"],["dificuldades","Dificuldades identificadas"],["orientacoes","Orientações realizadas"],["reforcos","Reforços necessários"],["responsaveisProx","Responsáveis pelas próximas ações"]];
 IS_COR["Concluído"]=["#DDF0E6","#1F7A4D"];IS_COR["Parcial"]=["#F6EFD9","#8A6D1F"];IS_COR["Não concluído"]=["#F3E1DE","#c0392b"];
@@ -11721,7 +11725,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
     <tr><td>Linha do tempo</td><td>${cr.pct}%</td></tr>
     </table>
     <h2>Gargalos (pendências em aberto)</h2>
-    ${abertas.length===0?'<div class="campo">Nenhuma.</div>':`<table><tr><th>Pendência</th><th>Origem</th><th>Responsável</th><th>Prazo</th></tr>${abertas.map(x=>`<tr><td>${x.item}</td><td>${x.origem}</td><td>${x.responsavel}</td><td>${x.prazo?fmtDate(x.prazo):"—"}</td></tr>`).join("")}</table>`}
+    ${abertas.length===0?'<div class="campo">Nenhuma.</div>':`<table><tr><th>Pendência</th><th>Origem</th><th>Responsável</th><th>Prazo</th></tr>${abertas.map(x=>`<tr><td>${x.item}${x.fazer?`<br><small>➡ ${x.fazer}</small>`:""}</td><td>${x.origem}</td><td>${x.responsavel}</td><td>${x.prazo?fmtDate(x.prazo):"—"}</td></tr>`).join("")}</table>`}
     <h2>Horas por categoria</h2>
     ${IS_CATEGORIA_HORA.map(c=>`<div class="campo"><b>${c}:</b> ${fmtH(hs.porCategoria[c])}</div>`).join("")}
     ${pcRodape(config)}</body></html>`;
@@ -11783,7 +11787,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
     ${isHdr(pj,"PENDÊNCIAS")}
     ${pcCliBloco(pj,clients.find(c=>c.id===pj.clientId))}
     <h2>Pendências (${l.length})</h2>
-    ${l.length===0?'<div class="campo">Nenhuma pendência.</div>':`<table><tr><th>Pendência</th><th>Responsável</th><th>Origem</th><th>Prazo</th><th>Status</th></tr>${l.map(x=>`<tr><td>${x.item}</td><td>${x.responsavel}</td><td>${x.origem}</td><td>${x.prazo?fmtDate(x.prazo):"—"}</td><td>${x.status}</td></tr>`).join("")}</table>`}
+    ${l.length===0?'<div class="campo">Nenhuma pendência.</div>':`<table><tr><th>Pendência</th><th>Responsável</th><th>Origem</th><th>Prazo</th><th>Status</th></tr>${l.map(x=>`<tr><td>${x.item}${x.fazer?`<br><small>➡ ${x.fazer}</small>`:""}</td><td>${x.responsavel}</td><td>${x.origem}</td><td>${x.prazo?fmtDate(x.prazo):"—"}</td><td>${x.status}</td></tr>`).join("")}</table>`}
     ${pcRodape(config)}</body></html>`;
   };
   const docControleHorasImpl=(pj)=>{
@@ -12140,10 +12144,11 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
         {pendSessao.map(x=>(
           <div key={x.id} style={{background:C.linho,borderRadius:6,padding:"8px 10px",marginBottom:6,display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
             <div style={{flex:2,minWidth:160}}><Inp label="Pendência" value={x.item} onChange={v=>updPendSessao(x.id,"item",v)}/></div>
-            <div style={{flex:1,minWidth:130}}><Inp label="Responsável" value={x.responsavel} list="is-resp-lista" onChange={v=>updPendSessao(x.id,"responsavel",v)} placeholder="Escolha ou escreva"/></div>
+            <div style={{flex:1,minWidth:130}}><Sel label="Responsável" value={x.responsavel} onChange={v=>updPendSessao(x.id,"responsavel",v)} options={respOpcoes(x.responsavel,[sel&&sel.clienteNome,sel&&sel.empresa])}/></div>
             <div style={{flex:1,minWidth:130}}><Inp label="Prazo" type="date" value={x.prazo} onChange={v=>updPendSessao(x.id,"prazo",v)}/></div>
             <div style={{flex:1,minWidth:160}}><Inp label="Status / prazo (texto)" value={x.prazoTxt||""} onChange={v=>updPendSessao(x.id,"prazoTxt",v)} placeholder="Ex: Após recebimento dos arquivos"/></div>
             <Btn sm v="danger" onClick={()=>delPendSessao(x.id)}>✕</Btn>
+            <div style={{flexBasis:"100%"}}><Inp label="O que precisa ser feito" value={x.fazer||""} onChange={v=>updPendSessao(x.id,"fazer",v)} placeholder="Opcional — o detalhe do que fazer"/></div>
           </div>
         ))}
         <Btn sm v="ghost" onClick={addPendSessao}>+ Adicionar pendência</Btn>
@@ -12191,8 +12196,9 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
 
     {modal==="pendencia"&&form&&<Modal wide title={form.id?"✎ Editar pendência":"🧩 Nova pendência"} onClose={()=>setModal(null)}>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}}>
-        <div style={{gridColumn:"1 / -1"}}><Inp label="Pendência" value={form.item} onChange={v=>F("item",v)}/></div>
-        <Sel label="Responsável" value={form.responsavel} onChange={v=>F("responsavel",v)} options={IS_RESP_PEND}/>
+        <div style={{gridColumn:"1 / -1"}}><Inp label="Pendência (assunto)" value={form.item} onChange={v=>F("item",v)}/></div>
+        <div style={{gridColumn:"1 / -1"}}><Inp label="O que precisa ser feito" rows={3} value={form.fazer||""} onChange={v=>F("fazer",v)} placeholder="Descreva o passo a passo, o ajuste ou a tarefa"/></div>
+        <Sel label="Responsável" value={form.responsavel} onChange={v=>F("responsavel",v)} options={respOpcoes(form.responsavel)}/>
         <Sel label="Origem" value={form.origem} onChange={v=>F("origem",v)} options={IS_MOTIVO_DIF}/>
         <Inp label="Prazo" type="date" value={form.prazo} onChange={v=>F("prazo",v)}/>
         <Sel label="Status" value={form.status} onChange={v=>F("status",v)} options={IS_STATUS_ITEM}/>
@@ -12643,6 +12649,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
           <div style={{display:"flex",gap:8,justifyContent:"space-between",flexWrap:"wrap",alignItems:"flex-start"}}>
             <div style={{flex:1,minWidth:200}}>
               <div style={{color:C.cafe,fontWeight:600,fontSize:14,textDecoration:x.status==="Concluída"?"line-through":"none"}}>{x.item}</div>
+              {x.fazer&&<div style={{fontSize:12,color:C.cafe,marginTop:3,whiteSpace:"pre-line"}}><b style={{color:C.oliva}}>➡ O que fazer:</b> {x.fazer}</div>}
               {x.atividadeId&&(()=>{const a=(p.cronograma||[]).find(z=>z.id===x.atividadeId);return a?<div style={{fontSize:11,color:cor.primaria,fontWeight:700,marginTop:2}}>🔗 {a.atividade}</div>:null;})()}
             </div>
             <IsChip t={x.status} sm/>
@@ -12807,6 +12814,7 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
         const atv=x.atividadeId?(p.cronograma||[]).find(z=>z.id===x.atividadeId):null;
         return(<div key={x.id} style={{fontSize:12,color:C.oliva,padding:"5px 0",borderBottom:`1px dashed ${C.areia}`}}>
           <b style={{color:C.cafe}}>{x.item}</b> · {x.origem} · 👤 {x.responsavel}{x.prazo?` · 📅 ${fmtDate(x.prazo)}`:""}{atv?` · 🔗 ${atv.atividade}`:""}
+          {x.fazer&&<div style={{color:C.cafe,whiteSpace:"pre-line"}}>➡ {x.fazer}</div>}
         </div>);})}
       <Divider label="Pendências por responsável"/>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:8}}>
