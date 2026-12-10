@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v195 · 2026-12-10 pendencia-o-que-fazer";
+const APP_BUILD = "v196 · 2026-12-10 pacote-em-dias";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -4471,17 +4471,27 @@ const ConviteAgenda=({comp,onClose})=>{
 // ── pacote em DIAS de suporte (ex.: 15 dias, 2h por dia) ──
 const IsDiasPacote=({p,upd})=>{
   const [data,setData]=useState(isHoje());const [obs,setObs]=useState("");
+  const [ed,setEd]=useState(null);
   const dias=(p.diasSuporte||[]).slice().sort((a,b)=>String(a.data).localeCompare(String(b.data)));
-  const contr=Number(p.diasContratados)||0,usados=dias.length,saldo=contr-usados;
-  const add=()=>{if(!data)return;if(dias.some(d=>d.data===data)&&!window.confirm("Este dia já está registrado. Registrar de novo?"))return;upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),{id:uid(),data,obs:obs.trim()}]}));setObs("");};
+  const contr=Number(p.diasContratados)||0,usados=dias.length,saldo=contr-usados,hpd=Number(p.horasPorDia)||0;
+  // horas das sessões de cada dia (para conferir se passou do combinado por dia)
+  const horasNoDia=(d)=>(p.sessoes||[]).filter(s=>s.data===d).reduce((a,s)=>a+(Number(s.horasUtilizadas)||0),0);
+  const add=()=>{if(!data)return;if(dias.some(d=>d.data===data)&&!window.confirm("Este dia já está registrado. Registrar de novo?"))return;upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),{id:uid(),data,obs:obs.trim()}]}));setObs("");showSavedGlobal("Dia registrado no pacote!");};
   const importar=()=>{const ex=new Set((p.diasSuporte||[]).map(d=>d.data));const novas=[...new Set((p.sessoes||[]).map(s=>s.data).filter(Boolean))].filter(d=>!ex.has(d));
     if(!novas.length){alert("Todos os dias das sessões já estão aqui.");return;}
-    if(!window.confirm(`Trazer ${novas.length} dia(s) das sessões já lançadas?`))return;
-    upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),...novas.map(d=>({id:uid(),data:d,obs:""}))]}));};
+    if(!window.confirm(`Trazer ${novas.length} dia(s) das sessões já lançadas? Cada data vira 1 dia do pacote.`))return;
+    upd(pp=>({...pp,diasSuporte:[...(pp.diasSuporte||[]),...novas.map(d=>({id:uid(),data:d,obs:((pp.sessoes||[]).find(s=>s.data===d)||{}).objetivo||""}))]}));};
+  const salvarEd=()=>{if(!ed.data){alert("Informe a data.");return;}upd(pp=>({...pp,diasSuporte:(pp.diasSuporte||[]).map(x=>x.id===ed.id?{...x,data:ed.data,obs:String(ed.obs||"").trim()}:x)}));setEd(null);showSavedGlobal("Dia atualizado!");};
   const cartao=(rot,val,cl)=>(<div style={{background:C.linho,borderRadius:8,padding:"10px 12px"}}><div style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase"}}>{rot}</div><div style={{fontSize:15,fontWeight:700,color:cl||C.cafe,marginTop:3}}>{val}</div></div>);
+  const passo=(n,t)=>(<div style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,color:C.cafe,marginBottom:4}}><span style={{background:C.cafe,color:"#fff",borderRadius:"50%",width:18,height:18,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,flexShrink:0}}>{n}</span><span>{t}</span></div>);
+  const inp={padding:"6px 8px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:12};
   return(<div style={{background:"#fff",border:`1px solid ${C.areia}`,borderRadius:8,padding:"12px 14px",marginBottom:14}}>
-    <div style={{fontSize:14,fontWeight:700,color:C.cafe,marginBottom:2}}>📆 Pacote em dias (suporte)</div>
-    <div style={{fontSize:11,color:C.oliva,marginBottom:10}}>Para pacotes vendidos por dia (ex.: 15 dias, 2h por dia). Registre cada dia em que atendeu e o saldo de dias aparece para o Deivid.</div>
+    <div style={{fontSize:14,fontWeight:700,color:C.cafe,marginBottom:6}}>📆 Pacote em dias (suporte)</div>
+    <div style={{background:C.linho,borderRadius:6,padding:"8px 10px",marginBottom:10}}>
+      {passo(1,<>Informe <b>quantos dias</b> foram vendidos e <b>quantas horas vale cada dia</b> (ex.: 15 dias de 2h).</>)}
+      {passo(2,<>A cada dia em que você atendeu, clique em <b>+ Registrar dia</b> (ou use <b>Trazer dias das sessões</b> para puxar as datas que já têm sessão lançada).</>)}
+      {passo(3,<>Cada data conta <b>1 dia</b>, não importa quantas horas a sessão teve. O saldo de dias aparece aqui e no portal do Deivid.</>)}
+    </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginBottom:10}}>
       <div><label style={{fontSize:10,fontWeight:700,letterSpacing:1,color:C.oliva,textTransform:"uppercase"}}>Dias contratados</label>
         <input type="number" min="0" value={p.diasContratados||""} onChange={e=>{const v=e.target.value;upd(pp=>({...pp,diasContratados:v}));}} placeholder="Ex.: 15" style={{width:"100%",padding:"8px 10px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:14,boxSizing:"border-box",marginTop:3}}/></div>
@@ -4490,18 +4500,28 @@ const IsDiasPacote=({p,upd})=>{
       {cartao("Dias usados",usados)}
       {cartao("Saldo de dias",contr>0?saldo:"—",contr>0?(saldo<0?C.vermelho:C.verde):undefined)}
     </div>
-    {contr>0&&Number(p.horasPorDia)>0&&<div style={{fontSize:11,color:C.oliva,marginBottom:8}}>{contr} dias × {fmtH(p.horasPorDia)} = {fmtH(contr*Number(p.horasPorDia))} no pacote.</div>}
+    {contr>0&&hpd>0&&<div style={{fontSize:11,color:C.oliva,marginBottom:8}}>{contr} dias × {fmtH(hpd)} = {fmtH(contr*hpd)} no pacote.</div>}
     <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"flex-end",marginBottom:8}}>
       <div style={{minWidth:140}}><Inp label="Dia atendido" type="date" value={data} onChange={setData}/></div>
-      <div style={{flex:1,minWidth:160}}><Inp label="Observação (opcional)" value={obs} onChange={setObs} placeholder="Ex.: 6 chamados atendidos"/></div>
+      <div style={{flex:1,minWidth:160}}><Inp label="O que foi feito no dia (opcional)" value={obs} onChange={setObs} placeholder="Ex.: 6 chamados atendidos"/></div>
       <Btn sm onClick={add}>+ Registrar dia</Btn>
       {(p.sessoes||[]).length>0&&<Btn sm v="ghost" onClick={importar}>⬇ Trazer dias das sessões</Btn>}
     </div>
     {dias.length===0&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic"}}>Nenhum dia registrado ainda.</div>}
-    {dias.map((d,i)=>(<div key={d.id} style={{display:"flex",gap:8,alignItems:"center",fontSize:12,padding:"4px 0",borderBottom:`1px dashed ${C.linho}`}}>
-      <span style={{width:22,color:C.oliva}}>{i+1}.</span><span style={{width:84,fontWeight:600,color:C.cafe}}>{fmtDate(d.data)}</span><span style={{flex:1,color:C.oliva}}>{d.obs||""}</span>
-      <button onClick={()=>{if(window.confirm("Remover este dia do pacote?"))upd(pp=>({...pp,diasSuporte:(pp.diasSuporte||[]).filter(x=>x.id!==d.id)}));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho,fontSize:12}}>✕</button>
-    </div>))}
+    {dias.map((d,i)=>{const h=horasNoDia(d.data);const passou=hpd>0&&h>hpd;
+      if(ed&&ed.id===d.id)return(<div key={d.id} style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",fontSize:12,padding:"6px 0",borderBottom:`1px dashed ${C.linho}`}}>
+        <span style={{width:22,color:C.oliva}}>{i+1}.</span>
+        <input type="date" value={ed.data} onChange={e=>setEd({...ed,data:e.target.value})} style={inp}/>
+        <input value={ed.obs||""} onChange={e=>setEd({...ed,obs:e.target.value})} placeholder="O que foi feito no dia" style={{...inp,flex:1,minWidth:160}}/>
+        <Btn sm onClick={salvarEd}>Salvar</Btn><Btn sm v="ghost" onClick={()=>setEd(null)}>Cancelar</Btn>
+      </div>);
+      return(<div key={d.id} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:12,padding:"4px 0",borderBottom:`1px dashed ${C.linho}`}}>
+        <span style={{width:22,color:C.oliva}}>{i+1}.</span><span style={{width:84,fontWeight:600,color:C.cafe}}>{fmtDate(d.data)}</span>
+        <span style={{flex:1,minWidth:120,color:C.oliva}}>{d.obs||""}</span>
+        {h>0&&<span style={{fontSize:11,color:passou?C.vermelho:C.oliva}} title="Horas das sessões lançadas nesta data">⏱ {fmtH(h)}{passou?` (passou ${fmtH(h-hpd)} do dia)`:""}</span>}
+        <button title="Editar" onClick={()=>setEd({...d})} style={{border:"none",background:"none",cursor:"pointer",color:C.cafe,fontSize:13}}>✎</button>
+        <button title="Remover" onClick={()=>{if(window.confirm("Remover este dia do pacote?"))upd(pp=>({...pp,diasSuporte:(pp.diasSuporte||[]).filter(x=>x.id!==d.id)}));}} style={{border:"none",background:"none",cursor:"pointer",color:C.vermelho,fontSize:12}}>✕</button>
+      </div>);})}
   </div>);
 };
 
@@ -12678,13 +12698,27 @@ const ImplantacaoSistema=({implantacoes=[],setImplantacoes,clients=[],setClients
     const lista=(p.sessoes||[]).slice().sort((a,b)=>String(a.data).localeCompare(String(b.data)));
     const maxCat=Math.max(1,...IS_CATEGORIA_HORA.map(c=>r.porCategoria[c]));
     return(<div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginBottom:14}}>
-        {cartao("Contratadas",contratadas>0?fmtH(contratadas):"—")}
-        {cartao("Utilizadas",fmtH(r.realizadas))}
-        {cartao("Saldo do contrato",contratadas>0?fmtH(saldoContrato):"—",contratadas>0?(saldoContrato<0?C.vermelho:C.verde):undefined)}
-        {cartao("Sessões",r.total)}
-      </div>
-      <IsDiasPacote p={p} upd={upd}/>
+      {/* como o contrato é contado: por horas ou por dias */}
+      {(()=>{const modo=p.contagem||(Number(p.diasContratados)>0?"dias":"horas");
+        const bt=(k,l)=>(<button onClick={()=>upd(pp=>({...pp,contagem:k}))} style={{padding:"6px 14px",borderRadius:20,cursor:"pointer",fontSize:12,fontWeight:700,border:`1.5px solid ${modo===k?C.cafe:C.areia}`,background:modo===k?C.cafe:"#fff",color:modo===k?"#fff":C.cafe}}>{l}</button>);
+        const dContr=Number(p.diasContratados)||0,dUs=(p.diasSuporte||[]).length;
+        return(<>
+          <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:10}}>
+            <span style={{fontSize:12,color:C.oliva}}>Este contrato é contado em:</span>{bt("horas","⏱ Horas")}{bt("dias","📆 Dias")}
+          </div>
+          {modo==="dias"?<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginBottom:14}}>
+            {cartao("Dias contratados",dContr>0?dContr:"—")}
+            {cartao("Dias usados",dUs)}
+            {cartao("Saldo de dias",dContr>0?dContr-dUs:"—",dContr>0?(dContr-dUs<0?C.vermelho:C.verde):undefined)}
+            {cartao("Horas nas sessões",fmtH(r.realizadas))}
+          </div>:<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginBottom:14}}>
+            {cartao("Contratadas",contratadas>0?fmtH(contratadas):"—")}
+            {cartao("Utilizadas",fmtH(r.realizadas))}
+            {cartao("Saldo do contrato",contratadas>0?fmtH(saldoContrato):"—",contratadas>0?(saldoContrato<0?C.vermelho:C.verde):undefined)}
+            {cartao("Sessões",r.total)}
+          </div>}
+          {modo==="dias"&&<IsDiasPacote p={p} upd={upd}/>}
+        </>);})()}
       <Divider label="Distribuição das horas por categoria"/>
       {IS_CATEGORIA_HORA.map(c=>(
         <div key={c} style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
