@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v197 · 2026-12-11 publicacoes-frente-horario";
+const APP_BUILD = "v198 · 2026-12-11 semana-de-conteudo";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -733,7 +733,7 @@ let _setSemNuvemGlobal = null;
 // Cópia de segurança diária: antes da 1ª gravação do dia de cada lista importante, guarda o
 // que está na nuvem em "atelie_backups" (1 cópia por chave por dia).
 const _backupFeito = {};
-const CHAVES_BACKUP = new Set(["contratos","promocoes","finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
+const CHAVES_BACKUP = new Set(["planoConteudo","contratos","promocoes","finance","contas","orders","clients","consultoria","obras","projetosContinua","orcamentos","stockSup","config","implantacoes","compromissos","prospeccao","diarioProjetos","jornada","notasDia","metasAnuais","metas"]);
 const _backupNuvem = async (key) => {
   if (!CHAVES_BACKUP.has(key)) return;
   const dia = new Date().toISOString().split("T")[0];
@@ -7403,7 +7403,7 @@ const Orcamento = ({config,stockSup}) => {
 const PRIORIDADES=["Alta","Normal","Baixa"];
 const STATUS_COMP=["Pendente","Concluído","Adiado","Cancelado"];
 const FRENTES_PUB=["Consultoria","Artesanato","Pessoal"];
-const TIPOS_PUB=["Story Bom Dia","Story Bastidores","Story Autoridade","Story Interação","Publicação Feed","Reel","Compartilhar Canal WhatsApp","Compartilhar WhatsApp","Responder comentários","Responder Direct","Planejar conteúdo do dia seguinte"];
+const TIPOS_PUB=["Carrossel","Post","Story Bom Dia","Story Bastidores","Story Autoridade","Story Interação","Publicação Feed","Reel","Compartilhar Canal WhatsApp","Compartilhar WhatsApp","Responder comentários","Responder Direct","Planejar conteúdo do dia seguinte"];
 const SUGESTOES_CONTEUDO=[
   {cat:"Produto",sugs:["Mostre os detalhes do seu tricô","Antes e depois de uma peça","Processo de criação"]},
   {cat:"Pessoal",sugs:["Um dia no ateliê","O que me inspira hoje","Bastidores da produção"]},
@@ -7694,6 +7694,111 @@ const Hoje = ({compromissos=[],setCompromissos,jornada,notasDia,setNotasDia}) =>
   </div>);
 };
 
+// ═══ SEMANA DE CONTEÚDO — plano fixo do feed + preparação na segunda ═══
+const PLANO_CONTEUDO_PADRAO=[
+  {dia:1,formato:"Carrossel",frente:"Consultoria",hora:""},
+  {dia:2,formato:"Post",frente:"Artesanato",hora:""},
+  {dia:3,formato:"Carrossel",frente:"Consultoria",hora:""},
+  {dia:4,formato:"Post",frente:"Artesanato",hora:""},
+  {dia:5,formato:"Carrossel",frente:"Consultoria",hora:""},
+  {dia:6,formato:"Post",frente:"Artesanato",hora:""},
+];
+const ETAPAS_CONT=[["Ideia","💡"],["Produzindo","✍️"],["Pronto","✅"],["Agendado","🗓️"],["Publicado","📣"]];
+const DIAS_SEM=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+const IDEIA_DA_FRENTE={Artesanato:["Artesanato","Produtos","Criatividade"],Consultoria:["Consultoria","Empreendedorismo","Clientes","Marketing","Vendas"]};
+const _ymd=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+// ciclo de terça a segunda; na segunda já mostra o próximo (é o dia de preparar)
+const cicloInicio=(ref)=>{const d=new Date(ref);d.setHours(12,0,0,0);const w=d.getDay();const back=w===1?-1:(w+5)%7;d.setDate(d.getDate()-back);return d;};
+
+const SemanaConteudo=({publicacoes,setPublicacoes,ideias,setIdeias})=>{
+  const [plano,setPlano]=useStorage("planoConteudo",PLANO_CONTEUDO_PADRAO);
+  const [desloc,setDesloc]=useState(0);
+  const [editPlano,setEditPlano]=useState(false);
+  const [abertoId,setAbertoId]=useState(null);
+  const ini=cicloInicio(new Date());ini.setDate(ini.getDate()+7*desloc);
+  const diasCiclo=[...Array(7)].map((_,i)=>{const d=new Date(ini);d.setDate(d.getDate()+i);return d;});
+  const slots=(plano||[]).map(pl=>{const d=diasCiclo.find(x=>x.getDay()===Number(pl.dia));return d?{pl,data:_ymd(d),d}:null;}).filter(Boolean).sort((a,b)=>a.data.localeCompare(b.data));
+  const pubDe=(sl)=>publicacoes.find(x=>x.slot&&x.data===sl.data&&x.frente===sl.pl.frente);
+  const faltam=slots.filter(sl=>!pubDe(sl));
+  const prontos=slots.filter(sl=>{const x=pubDe(sl);return x&&["Pronto","Agendado","Publicado"].includes(x.etapa);}).length;
+  const hoje=new Date();const ehSegunda=hoje.getDay()===1&&desloc===0;
+  const montar=()=>{if(!faltam.length)return;setPublicacoes(prev=>[...prev,...faltam.map(sl=>({id:uid(),slot:true,data:sl.data,tipo:sl.pl.formato,frente:sl.pl.frente,hora:sl.pl.hora||"",etapa:"Ideia",status:"Pendente",obs:"",agendada:false}))]);showSavedGlobal(`${faltam.length} posts do feed criados para a semana!`);};
+  const atualizar=(id,mud)=>setPublicacoes(prev=>prev.map(x=>{if(x.id!==id)return x;const n={...x,...mud};if(mud.etapa){n.agendada=["Agendado","Publicado"].includes(mud.etapa);n.status=mud.etapa==="Publicado"?"Concluído":"Pendente";}return n;}));
+  const usarIdeia=(x,ideiaId)=>{const id=ideias.find(i=>i.id===ideiaId);if(!id)return;
+    atualizar(x.id,{ideiaId,obs:`${id.titulo}${id.desc?` — ${id.desc}`:""}`});
+    setIdeias(prev=>prev.map(i=>i.id===ideiaId?{...i,utilizada:true}:i));};
+  const ideiasLivres=(frente)=>{const cats=IDEIA_DA_FRENTE[frente]||[];return ideias.filter(i=>!i.utilizada).sort((a,b)=>(cats.includes(b.categoria)?1:0)-(cats.includes(a.categoria)?1:0));};
+  const fim=diasCiclo[6];
+  const corFrente=(f)=>f==="Artesanato"?["#F7EFF6","#A563A2"]:f==="Consultoria"?["#EEF3EE","#4A6B52"]:[C.linho,C.cafe];
+  const inpS={padding:"5px 7px",border:`1px solid ${C.areia}`,borderRadius:4,fontSize:12,width:"100%",boxSizing:"border-box"};
+  return(<Card style={{marginBottom:16,borderTop:`3px solid ${C.dourado}`}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8,marginBottom:8}}>
+      <div>
+        <div style={{fontSize:15,fontWeight:700,color:C.cafe}}>📆 Semana de conteúdo do feed</div>
+        <div style={{fontSize:12,color:C.oliva}}>{fmtDate(_ymd(diasCiclo[0]))} (terça) a {fmtDate(_ymd(fim))} (segunda) · {prontos} de {slots.length} prontos/agendados</div>
+      </div>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        <Btn sm v="ghost" onClick={()=>setDesloc(d=>d-1)}>← Semana</Btn>
+        {desloc!==0&&<Btn sm v="ghost" onClick={()=>setDesloc(0)}>Atual</Btn>}
+        <Btn sm v="ghost" onClick={()=>setDesloc(d=>d+1)}>Semana →</Btn>
+        <Btn sm v="ghost" onClick={()=>setEditPlano(e=>!e)}>⚙️ Plano fixo</Btn>
+        {faltam.length>0&&<Btn sm onClick={montar}>✨ Montar a semana ({faltam.length})</Btn>}
+      </div>
+    </div>
+    {ehSegunda&&prontos<slots.length&&<div style={{background:"#FFF6D6",borderRadius:6,padding:"7px 10px",fontSize:12,color:"#7A5A12",marginBottom:10}}>☕ Hoje é segunda: dia de deixar os {slots.length} posts do feed prontos e agendados até a próxima segunda. Durante a semana, ficam só os stories.</div>}
+    {editPlano&&<div style={{background:C.linho,borderRadius:6,padding:"10px 12px",marginBottom:10}}>
+      <div style={{fontSize:12,fontWeight:700,color:C.cafe,marginBottom:6}}>Plano fixo do feed (vale para todas as semanas)</div>
+      {(plano||[]).map((pl,i)=>(<div key={i} style={{display:"grid",gridTemplateColumns:"1.1fr 1fr 1fr 0.8fr auto",gap:6,marginBottom:6,alignItems:"center"}}>
+        <select value={pl.dia} onChange={e=>setPlano(pp=>pp.map((x,j)=>j===i?{...x,dia:Number(e.target.value)}:x))} style={inpS}>{[1,2,3,4,5,6,0].map(d=><option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select>
+        <select value={pl.formato} onChange={e=>setPlano(pp=>pp.map((x,j)=>j===i?{...x,formato:e.target.value}:x))} style={inpS}>{["Carrossel","Post","Reel"].map(f=><option key={f}>{f}</option>)}</select>
+        <select value={pl.frente} onChange={e=>setPlano(pp=>pp.map((x,j)=>j===i?{...x,frente:e.target.value}:x))} style={inpS}>{FRENTES_PUB.map(f=><option key={f}>{f}</option>)}</select>
+        <input type="time" value={pl.hora||""} onChange={e=>setPlano(pp=>pp.map((x,j)=>j===i?{...x,hora:e.target.value}:x))} style={inpS} title="Horário sugerido"/>
+        <button onClick={()=>setPlano(pp=>pp.filter((_,j)=>j!==i))} style={{border:"none",background:"none",color:C.vermelho,cursor:"pointer"}}>✕</button>
+      </div>))}
+      <div style={{display:"flex",gap:6,marginTop:4}}><Btn sm v="ghost" onClick={()=>setPlano(pp=>[...(pp||[]),{dia:1,formato:"Post",frente:"Consultoria",hora:""}])}>+ Dia</Btn><Btn sm v="ghost" onClick={()=>{if(window.confirm("Voltar ao plano: seg/qua/sex carrossel consultoria · ter/qui/sáb post artesanato?"))setPlano(PLANO_CONTEUDO_PADRAO);}}>↺ Plano original</Btn></div>
+      <div style={{fontSize:11,color:C.oliva,marginTop:6}}>Sábado e domingo: stories de bastidores e assuntos do dia — não entram no plano do feed.</div>
+    </div>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(250px,1fr))",gap:10}}>
+      {slots.map(sl=>{const x=pubDe(sl);const [bg,fg]=corFrente(sl.pl.frente);
+        const etapaI=x?ETAPAS_CONT.findIndex(e=>e[0]===(x.etapa||"Ideia")):-1;
+        return(<div key={sl.data+sl.pl.frente} style={{border:`1px solid ${C.areia}`,borderRadius:8,padding:"10px 12px",background:"#fff",borderLeft:`4px solid ${fg}`}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
+            <div><b style={{fontSize:13,color:C.cafe}}>{DIAS_SEM[sl.d.getDay()]}</b> <span style={{fontSize:11,color:C.oliva}}>{fmtDate(sl.data)}{(x&&x.hora)||sl.pl.hora?` · ⏰ ${(x&&x.hora)||sl.pl.hora}`:""}</span></div>
+            <span style={{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:10,background:bg,color:fg}}>{sl.pl.formato} · {sl.pl.frente}</span>
+          </div>
+          {!x&&<div style={{fontSize:12,color:C.oliva,fontStyle:"italic",marginTop:8}}>Ainda não criado — use “Montar a semana”.</div>}
+          {x&&<>
+            <div style={{display:"flex",gap:3,marginTop:8,flexWrap:"wrap"}}>
+              {ETAPAS_CONT.map(([e,ic],k)=>(<button key={e} title={e} onClick={()=>atualizar(x.id,{etapa:e})} style={{fontSize:10.5,padding:"3px 7px",borderRadius:12,cursor:"pointer",border:`1px solid ${k<=etapaI?C.cafe:C.areia}`,background:k===etapaI?C.cafe:k<etapaI?C.linho:"#fff",color:k===etapaI?"#fff":C.cafe,fontWeight:k===etapaI?700:400}}>{ic} {e}</button>))}
+            </div>
+            <div style={{fontSize:12,color:x.obs?C.cafe:C.oliva,marginTop:8,whiteSpace:"pre-line",fontStyle:x.obs?"normal":"italic",cursor:"pointer"}} onClick={()=>setAbertoId(abertoId===x.id?null:x.id)}>{x.obs||"Sem tema ainda — clique para escolher do banco de ideias ou escrever"}</div>
+            {abertoId===x.id&&<div style={{marginTop:8,display:"flex",flexDirection:"column",gap:6}}>
+              <select value="" onChange={e=>{if(e.target.value)usarIdeia(x,e.target.value);}} style={inpS}>
+                <option value="">💡 Puxar do banco de ideias ({ideiasLivres(sl.pl.frente).length} em espera)</option>
+                {ideiasLivres(sl.pl.frente).map(i=><option key={i.id} value={i.id}>{(IDEIA_DA_FRENTE[sl.pl.frente]||[]).includes(i.categoria)?"★ ":""}{i.titulo} ({i.categoria})</option>)}
+              </select>
+              <textarea value={x.obs||""} onChange={e=>atualizar(x.id,{obs:e.target.value})} rows={3} placeholder="Tema, roteiro dos slides, legenda…" style={{...inpS,fontFamily:"inherit"}}/>
+              <input type="time" value={x.hora||""} onChange={e=>atualizar(x.id,{hora:e.target.value})} style={{...inpS,width:120}} title="Horário sugerido"/>
+            </div>}
+            {x.etapa==="Publicado"&&<div style={{marginTop:8,background:C.linho,borderRadius:6,padding:"6px 8px"}}>
+              <div style={{fontSize:10,fontWeight:700,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px",marginBottom:4}}>Resultado</div>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:4}}>
+                {[["views","👁 Visual."],["compart","🔁 Compart."],["curtidas","❤️ Curtidas"],["coment","💬 Coment."]].map(([k,l])=>(<label key={k} style={{fontSize:9.5,color:C.oliva}}>{l}<input type="number" min="0" value={(x.resultado||{})[k]||""} onChange={e=>atualizar(x.id,{resultado:{...(x.resultado||{}),[k]:e.target.value}})} style={{...inpS,padding:"3px 5px"}}/></label>))}
+              </div>
+            </div>}
+          </>}
+        </div>);})}
+    </div>
+    {(()=>{// o que funcionou melhor (pelos resultados lançados)
+      const com=publicacoes.filter(x=>x.slot&&x.resultado&&Number(x.resultado.views)>0);
+      if(com.length<2)return null;
+      const top=[...com].sort((a,b)=>(Number(b.resultado.views)||0)+(Number(b.resultado.compart)||0)*10-((Number(a.resultado.views)||0)+(Number(a.resultado.compart)||0)*10)).slice(0,3);
+      return(<div style={{marginTop:12,fontSize:12,color:C.cafe}}><b>🏆 O que mais funcionou até agora:</b>
+        {top.map(x=>(<div key={x.id} style={{marginTop:3}}>· {fmtDate(x.data)} {x.tipo} {x.frente} — {String(x.obs||"").split("\n")[0].slice(0,60)} <span style={{color:C.oliva}}>({x.resultado.views} visual.{x.resultado.compart?`, ${x.resultado.compart} compart.`:""})</span></div>))}
+      </div>);})()}
+  </Card>);
+};
+
 const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,ideias,setIdeias,jornada}) => {
   const hoje=new Date();
   const [anoVis,setAnoVis]=useState(hoje.getFullYear());
@@ -7711,7 +7816,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
   const [formPub,setFormPub]=useState({data:"",tipo:"",status:"Pendente",obs:"",frente:"",hora:"",agendada:false});
   const [filtroFrentePub,setFiltroFrentePub]=useState("");
   const [formIdeia,setFormIdeia]=useState({titulo:"",desc:"",categoria:"Artesanato",utilizada:false});
-  const CATS_IDEIA=["Artesanato","Obra","Empreendedorismo","Clientes","Marketing","Vendas","Propósito","Reflexão","Fé","Produtos","Livro","Criatividade"];
+  const CATS_IDEIA=["Consultoria","Artesanato","Obra","Empreendedorismo","Clientes","Marketing","Vendas","Propósito","Reflexão","Fé","Produtos","Livro","Criatividade"];
 
   const diasNoMes=new Date(anoVis,mesVis+1,0).getDate();
   const primeiroDia=new Date(anoVis,mesVis,1).getDay();
@@ -8042,6 +8147,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
       </>}
 
       {tab==="publicacoes"&&<>
+        <SemanaConteudo publicacoes={publicacoes} setPublicacoes={setPublicacoes} ideias={ideias} setIdeias={setIdeias}/>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
           <p style={{fontFamily:"'Cormorant Garamond',serif",fontSize:14,fontStyle:"italic",color:C.oliva}}>Planejamento das redes sociais ✦</p>
           <Btn sm v="ghost" onClick={()=>setSugestoesModal(true)}>💡 Sugerir conteúdo</Btn>
