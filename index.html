@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v196 · 2026-12-10 pacote-em-dias";
+const APP_BUILD = "v197 · 2026-12-11 publicacoes-frente-horario";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -7402,6 +7402,7 @@ const Orcamento = ({config,stockSup}) => {
 // ─── AGENDA ───────────────────────────────────────────────────────────────────
 const PRIORIDADES=["Alta","Normal","Baixa"];
 const STATUS_COMP=["Pendente","Concluído","Adiado","Cancelado"];
+const FRENTES_PUB=["Consultoria","Artesanato","Pessoal"];
 const TIPOS_PUB=["Story Bom Dia","Story Bastidores","Story Autoridade","Story Interação","Publicação Feed","Reel","Compartilhar Canal WhatsApp","Compartilhar WhatsApp","Responder comentários","Responder Direct","Planejar conteúdo do dia seguinte"];
 const SUGESTOES_CONTEUDO=[
   {cat:"Produto",sugs:["Mostre os detalhes do seu tricô","Antes e depois de uma peça","Processo de criação"]},
@@ -7707,7 +7708,8 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
   const [modal,setModal]=useState(null);
   const [sugestoesModal,setSugestoesModal]=useState(false);
   const [form,setForm]=useState({desc:"",data:"",hora:"",prioridade:"Normal",status:"Pendente",tipo:"Compromisso",repetir:"nao",diasSemanaRep:[],repetirAte:""});
-  const [formPub,setFormPub]=useState({data:"",tipo:"",status:"Pendente",obs:""});
+  const [formPub,setFormPub]=useState({data:"",tipo:"",status:"Pendente",obs:"",frente:"",hora:"",agendada:false});
+  const [filtroFrentePub,setFiltroFrentePub]=useState("");
   const [formIdeia,setFormIdeia]=useState({titulo:"",desc:"",categoria:"Artesanato",utilizada:false});
   const CATS_IDEIA=["Artesanato","Obra","Empreendedorismo","Clientes","Marketing","Vendas","Propósito","Reflexão","Fé","Produtos","Livro","Criatividade"];
 
@@ -7746,9 +7748,13 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
     setModal(null);
   };
   const savePub=()=>{
-    setPublicacoes(prev=>[...prev,{...formPub,id:uid(),data:getDiaStr(diaSel)}]);
-    setModal(null);showSavedGlobal("Publicação salva!");
+    // usa a data escolhida no campo (antes ficava sempre o dia selecionado no calendário)
+    const reg={...formPub,data:formPub.data||getDiaStr(diaSel)};
+    if(reg.id)setPublicacoes(prev=>prev.map(x=>x.id===reg.id?{...x,...reg}:x));
+    else setPublicacoes(prev=>[...prev,{...reg,id:uid()}]);
+    setModal(null);showSavedGlobal(reg.id?"Publicação atualizada!":"Publicação salva!");
   };
+  const editarPub=(x)=>{setFormPub({frente:"",hora:"",agendada:false,...x});setModal("pub");};
   const saveIdeia=()=>{
     if(modal==="editIdeia") setIdeias(prev=>prev.map(x=>x.id===formIdeia.id?formIdeia:x));
     else setIdeias(prev=>[...prev,{...formIdeia,id:uid(),data:today}]);
@@ -7888,7 +7894,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
           const diasN=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
           const itensDe=(s)=>[
             ...compromissos.filter(c=>c.data===s&&c.status!=="Cancelado").map(c=>({k:"c",c,h:c.hora||"99",t:c.desc})),
-            ...publicacoes.filter(x=>x.data===s).map(x=>({k:"p",x,h:"98",t:`📱 ${x.tipo||"Publicação"}`})),
+            ...publicacoes.filter(x=>x.data===s).map(x=>({k:"p",x,h:"98",t:`📱 ${x.hora?`${x.hora} · `:""}${x.tipo||"Publicação"}${x.frente?` · ${x.frente}`:""}${x.agendada?" · 🗓️ agendada":""}`})),
             ...orders.filter(o=>o.delivery===s&&!["Cancelado","Concluído","Enviado"].includes(o.status)).map(o=>({k:"o",o,h:"97",t:`📦 ${o.client} — ${o.product}`}))
           ].sort((a,b)=>String(a.h).localeCompare(String(b.h)));
           const linha=(it,mini)=>{
@@ -7898,7 +7904,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
                 <div style={{flex:1,fontSize:mini?11:13,color:C.cafe,textDecoration:feito?"line-through":"none",opacity:feito?0.55:1,cursor:"pointer"}} onClick={()=>{setForm({...c});setModal("editComp");}}>
                   {c.hora&&<b>{c.hora} </b>}{c.prioridade==="Alta"&&<span style={{color:C.vermelho}}>★ </span>}{c.desc}</div>
               </div>);}
-            return(<div key={(it.x||it.o).id} style={{fontSize:mini?11:12,color:C.oliva,padding:mini?"3px 0":"6px 0",borderBottom:`1px dashed ${C.areia}`}}>{it.t}</div>);
+            return(<div key={(it.x||it.o).id} onClick={it.k==="p"?()=>editarPub(it.x):undefined} style={{fontSize:mini?11:12,color:C.oliva,padding:mini?"3px 0":"6px 0",borderBottom:`1px dashed ${C.areia}`,cursor:it.k==="p"?"pointer":"default"}}>{it.t}</div>);
           };
           if(visao==="dia"){
             const its=itensDe(dataRef);
@@ -7977,7 +7983,7 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
             <h3 style={{fontSize:16,fontFamily:"'Cormorant Garamond',serif"}}>{String(diaSel).padStart(2,"0")}/{String(mesVis+1).padStart(2,"0")}/{anoVis} <span style={{fontSize:12,fontWeight:700,color:livreCor(getDiaStr(diaSel))}}>· ⏳ {livreTxt(getDiaStr(diaSel))}</span></h3>
             <div style={{display:"flex",gap:6}}>
               <Btn sm onClick={()=>{setForm({desc:"",data:getDiaStr(diaSel),hora:"",prioridade:"Normal",status:"Pendente",tipo:"Compromisso",repetir:"nao",diasSemanaRep:[],repetirAte:""});setModal("comp");}}>+ Compromisso</Btn>
-              <Btn sm v="ghost" onClick={()=>{setFormPub({data:getDiaStr(diaSel),tipo:"",status:"Pendente",obs:""});setModal("pub");}}>+ Publicação</Btn>
+              <Btn sm v="ghost" onClick={()=>{setFormPub({data:getDiaStr(diaSel),tipo:"",status:"Pendente",obs:"",frente:"",hora:"",agendada:false});setModal("pub");}}>+ Publicação</Btn>
             </div>
           </div>
 
@@ -8049,14 +8055,19 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
             </div>
           );})}
         </div>
+        <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10,alignItems:"center"}}>
+          <span style={{fontSize:12,color:C.oliva}}>Frente:</span>
+          {["",...FRENTES_PUB].map(f=>{const n=f?publicacoes.filter(p=>p.frente===f).length:publicacoes.length;return(<button key={f||"todas"} onClick={()=>setFiltroFrentePub(f)} style={{padding:"4px 12px",borderRadius:20,fontSize:12,cursor:"pointer",border:`1.5px solid ${filtroFrentePub===f?C.cafe:C.areia}`,background:filtroFrentePub===f?C.cafe:"transparent",color:filtroFrentePub===f?"#fff":C.cafe}}>{f||"Todas"} ({n})</button>);})}
+        </div>
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
-          {publicacoes.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(p=>(
+          {publicacoes.filter(p=>!filtroFrentePub||p.frente===filtroFrentePub).sort((a,b)=>((a.data||"")+(a.hora||"")).localeCompare((b.data||"")+(b.hora||""))).map(p=>(
             <div key={p.id} style={{display:"flex",gap:10,alignItems:"center",padding:"8px 12px",background:C.branco,border:`1px solid ${C.areia}`,borderRadius:6}}>
               <button onClick={()=>setPublicacoes(prev=>prev.map(x=>x.id===p.id?{...x,status:x.status==="Concluído"?"Pendente":"Concluído"}:x))} style={{fontSize:16,background:"none",border:"none",cursor:"pointer"}}>{p.status==="Concluído"?"✅":"⬜"}</button>
               <div style={{flex:1}}>
-                <div style={{fontSize:12,fontWeight:600,textDecoration:p.status==="Concluído"?"line-through":"none"}}>{p.tipo}</div>
-                <div style={{fontSize:10,color:C.oliva}}>{fmtDate(p.data)}{p.obs?` · ${p.obs}`:""}</div>
+                <div style={{fontSize:12,fontWeight:600,textDecoration:p.status==="Concluído"?"line-through":"none",cursor:"pointer"}} onClick={()=>editarPub(p)}>{p.tipo||"Publicação"}{p.frente&&<span style={{fontSize:10,fontWeight:700,marginLeft:6,padding:"1px 7px",borderRadius:10,background:p.frente==="Artesanato"?"#F7EFF6":p.frente==="Consultoria"?"#EEF3EE":C.linho,color:p.frente==="Artesanato"?"#A563A2":C.cafe}}>{p.frente}</span>}{p.agendada&&<span style={{fontSize:10,marginLeft:6,color:C.verde}}>🗓️ agendada</span>}</div>
+                <div style={{fontSize:10,color:C.oliva}}>{fmtDate(p.data)}{p.hora?` · ⏰ ${p.hora}`:""}{p.obs?` · ${p.obs}`:""}</div>
               </div>
+              <button onClick={()=>editarPub(p)} title="Editar" style={{fontSize:12,background:"none",border:"none",cursor:"pointer",color:C.cafe}}>✎</button>
               <button onClick={()=>setPublicacoes(prev=>prev.filter(x=>x.id!==p.id))} style={{fontSize:11,background:"none",border:"none",cursor:"pointer",color:C.vermelho}}>✕</button>
             </div>
           ))}
@@ -8132,11 +8143,17 @@ const Agenda = ({orders,compromissos,setCompromissos,publicacoes,setPublicacoes,
       </Modal>}
 
       {/* Modal publicação */}
-      {modal==="pub"&&<Modal title="Nova Publicação" onClose={()=>setModal(null)}>
+      {modal==="pub"&&<Modal title={formPub.id?"Editar publicação":"Nova Publicação"} onClose={()=>setModal(null)}>
         <div style={{display:"flex",flexDirection:"column",gap:12}}>
-          <Inp label="Data" type="date" value={formPub.data} onChange={v=>setFormPub(f=>({...f,data:v}))}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <Inp label="Data" type="date" value={formPub.data} onChange={v=>setFormPub(f=>({...f,data:v}))}/>
+            <Inp label="Horário sugerido (opcional)" type="time" value={formPub.hora||""} onChange={v=>setFormPub(f=>({...f,hora:v}))}/>
+          </div>
+          <div style={{fontSize:11,color:C.oliva,marginTop:-6}}>O horário é só uma sugestão de postagem — não ocupa sua agenda nem conta como compromisso.</div>
+          <Sel label="Frente de atuação" value={formPub.frente||""} onChange={v=>setFormPub(f=>({...f,frente:v}))} options={[{v:"",l:"— escolha —"},...FRENTES_PUB.map(x=>({v:x,l:x}))]}/>
           <Sel label="Tipo de conteúdo" value={formPub.tipo} onChange={v=>setFormPub(f=>({...f,tipo:v}))} options={["",  ...TIPOS_PUB]}/>
-          <Inp label="Observação (opcional)" value={formPub.obs} onChange={v=>setFormPub(f=>({...f,obs:v}))} placeholder="Tema, ideia, referência..."/>
+          <Inp label="Observação (opcional)" rows={3} value={formPub.obs} onChange={v=>setFormPub(f=>({...f,obs:v}))} placeholder="Tema, ideia, referência..."/>
+          <label style={{display:"flex",gap:8,alignItems:"center",fontSize:13,color:C.cafe,cursor:"pointer"}}><input type="checkbox" checked={!!formPub.agendada} onChange={e=>setFormPub(f=>({...f,agendada:e.target.checked}))}/>🗓️ Já deixei agendada na rede social</label>
         </div>
         <div style={{display:"flex",gap:10,marginTop:14,justifyContent:"flex-end"}}>
           <Btn v="ghost" onClick={()=>setModal(null)}>Cancelar</Btn>
