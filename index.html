@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v198 · 2026-12-11 semana-de-conteudo";
+const APP_BUILD = "v200 · 2026-12-12 protege-lancamentos-novos";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -822,16 +822,49 @@ const _checarQuedaBrusca = (key, value) => {
   }
 };
 
+// último valor pedido para gravar de cada lista: as gravações na fila sempre mandam o MAIS
+// recente (antes, uma gravação antiga que ficou na fila podia regravar por cima de uma junção)
+const _ultimoValor = {};
 const fbSave = (key, value) => {
   // Nuvem ainda não lida com sucesso → não grava (fica só neste aparelho)
   if (!_fbOk[key]) { _avisoSemNuvem(key); return Promise.resolve(); }
   if (_checarQuedaBrusca(key, value) === false) return Promise.resolve();
   if (COLECAO_POR_ITEM.has(key) && Array.isArray(value)) return fbSaveColecao(key, value);
+  _ultimoValor[key] = value;
   const anterior = _fbQueues[key] || Promise.resolve();
   _fbPendentes++;
   const atual = anterior.catch(() => {}).then(async () => {
     try {
       await _backupNuvem(key);
+      if (_ultimoValor[key] !== undefined) value = _ultimoValor[key];
+      // Antes de gravar a lista inteira, confere se OUTRO aparelho gravou depois da última
+      // vez que este aparelho ficou igual à nuvem. Se gravou, traz junto o que ele CRIOU
+      // (itens que não existiam aqui) — assim um aparelho nunca apaga o lançamento do outro.
+      if (Array.isArray(value)) {
+        try {
+          const cur = await db.collection("atelie").doc(key).get({source: "server"});
+          const l = _lerLocal("atelie_" + key);
+          const base = l && l.base !== undefined ? l.base : null;
+          if (cur.exists && (cur.data().updated || 0) !== base) {
+            const cloudArr = JSON.parse(cur.data().value);
+            if (Array.isArray(cloudArr)) {
+              const baseIds = _baseIdsLer(key);
+              const aqui = new Set(value.map(x => x && x.id).filter(Boolean));
+              const novosLa = cloudArr.filter(x => x && x.id && !aqui.has(x.id) && !(baseIds && baseIds.has(x.id)));
+              // apagados no outro aparelho: estavam na última sincronização, não estão mais na nuvem
+              const laIds = new Set(cloudArr.map(x => x && x.id).filter(Boolean));
+              const apagadosLa = baseIds ? value.filter(x => x && x.id && baseIds.has(x.id) && !laIds.has(x.id)).map(x => x.id) : [];
+              if (novosLa.length || apagadosLa.length) {
+                const tirar = new Set(apagadosLa);
+                value = [...value.filter(x => !(x && tirar.has(x.id))), ...novosLa];
+                _ultimoValor[key] = value;
+                if (_registro[key] && _registro[key].setSilencioso) _registro[key].setSilencioso(value);
+                if (novosLa.length) showSaveError(`↺ Juntei ${novosLa.length} item(ns) de "${key}" que foram lançados em outro aparelho.`);
+              }
+            }
+          }
+        } catch {}
+      }
       let forCloud = value;
 
       if (Array.isArray(value)) {
@@ -873,6 +906,8 @@ const fbSave = (key, value) => {
         updated: _t
       });
       _marcarBase("atelie_" + key, _t);
+      _pendConfirmar(key, value);
+      _baseIdsGravar(key, value);
     } catch(e) {
       showSaveError(msgNuvem(key,e));
     }
@@ -898,6 +933,34 @@ const showSavedGlobal = (msg="✓ Salvo com sucesso!") => {
 
 // Local: guarda o valor junto com o instante do salvamento (ts), pra saber depois
 // quem é mais novo — o que está neste aparelho ou o que está na nuvem.
+// ── Proteção de lançamentos novos ──
+// Tudo que é CRIADO neste aparelho fica marcado como "pendente" até a nuvem confirmar que
+// gravou. Se nesse meio tempo a nuvem vier de outro aparelho (ou de uma aba antiga) sem
+// esses itens, eles são juntados de volta em vez de sumirem.
+const _pendK=(key)=>"atelie_pend_"+key;
+const _pendLer=(key)=>{try{return JSON.parse(localStorage.getItem(_pendK(key))||"{}")||{};}catch{return {};}};
+const _pendGravar=(key,m)=>{try{if(Object.keys(m).length)localStorage.setItem(_pendK(key),JSON.stringify(m));else localStorage.removeItem(_pendK(key));}catch{}};
+const _pendAtualizar=(key,prev,next)=>{
+  if(!Array.isArray(next)||COLECAO_POR_ITEM.has(key))return;
+  const ant=new Set((Array.isArray(prev)?prev:[]).map(x=>x&&x.id).filter(Boolean));
+  const m=_pendLer(key);const atuais=new Set();
+  next.forEach(x=>{if(!x||!x.id)return;atuais.add(x.id);if(!ant.has(x.id)||m[x.id])m[x.id]=x;});
+  Object.keys(m).forEach(id=>{if(!atuais.has(id))delete m[id];});
+  _pendGravar(key,m);
+};
+const _pendConfirmar=(key,value)=>{
+  if(!Array.isArray(value))return;const m=_pendLer(key);if(!Object.keys(m).length)return;
+  value.forEach(x=>{if(x&&x.id&&m[x.id])delete m[x.id];});_pendGravar(key,m);
+};
+// junta à lista da nuvem o que foi criado aqui e ainda não chegou lá
+// ids que este aparelho e a nuvem tinham em comum na última sincronização
+const _baseIdsLer=(key)=>{try{const a=JSON.parse(localStorage.getItem("atelie_baseids_"+key)||"null");return Array.isArray(a)?new Set(a):null;}catch{return null;}};
+const _baseIdsGravar=(key,arr)=>{try{if(Array.isArray(arr))localStorage.setItem("atelie_baseids_"+key,JSON.stringify(arr.map(x=>x&&x.id).filter(Boolean)));}catch{}};
+const _comPendentes=(key,cloudVal)=>{
+  if(!Array.isArray(cloudVal))return cloudVal;const m=_pendLer(key);const ids=Object.keys(m);if(!ids.length)return cloudVal;
+  const tem=new Set(cloudVal.map(x=>x&&x.id));const faltam=ids.filter(id=>!tem.has(id)).map(id=>m[id]);
+  return faltam.length?[...cloudVal,...faltam]:cloudVal;
+};
 const _lerLocal = (K) => {
   try {
     const s = localStorage.getItem(K);
@@ -1042,10 +1105,13 @@ const useStorage = (key, initial) => {
           fbSave(key, local.value);
         } else {
           if (local && JSON.stringify(local.value) !== JSON.stringify(cloudVal) && local.ts > cloudTs) _guardarConflito(key, local);
-          setVal(cloudVal);
+          const junto = _comPendentes(key, cloudVal);
+          _baseIdsGravar(key, cloudVal);
+          setVal(junto);
           lastTs.current = cloudTs;
           _gravarLocal(K, cloudVal, cloudTs);
           _fbOk[key] = true;
+          if (junto !== cloudVal) { _gravarLocal(K, junto, cloudTs); fbSave(key, junto); showSaveError(`↺ ${junto.length-cloudVal.length} lançamento(s) de "${key}" feitos neste aparelho ainda não estavam na nuvem — juntei de volta e estou salvando.`); }
         }
       } else if (local) {
         // Nunca salvou na nuvem, mas já existe algo aqui — envia pra nuvem agora
@@ -1107,7 +1173,10 @@ const useStorage = (key, initial) => {
           const cloudVal = JSON.parse(doc.data().value);
           if (JSON.stringify(cloudVal) !== JSON.stringify(valRef.current)) {
             _guardarConflito(key, l);
-            setVal(cloudVal); lastTs.current = cloudTs; _gravarLocal(K, cloudVal, cloudTs);
+            const junto = _comPendentes(key, cloudVal);
+            _baseIdsGravar(key, cloudVal);
+            setVal(junto); lastTs.current = cloudTs; _gravarLocal(K, junto, cloudTs);
+            if (junto !== cloudVal) fbSave(key, junto);
           } else _marcarBase(K, cloudTs);
         }
       } catch {} finally { ocupado = false; }
@@ -1125,6 +1194,7 @@ const useStorage = (key, initial) => {
       // Grava local IMEDIATAMENTE (síncrono) — garante que nada se perde mesmo se
       // a aba for fechada antes do Firebase terminar de salvar na nuvem.
       lastTs.current = Date.now();
+      _pendAtualizar(key, prev, next);
       _gravarLocal(K, COLECAO_POR_ITEM.has(key) ? FotoStore.externalizarLista(next) : next);
       fbSave(key, next);
       showSavedGlobal();
@@ -1132,7 +1202,9 @@ const useStorage = (key, initial) => {
     });
   }, [K, key]);
 
-  _registro[key] = {get: () => valRef.current, set};
+  _registro[key] = {get: () => valRef.current, set,
+    // atualiza a tela e este aparelho SEM disparar nova gravação na nuvem
+    setSilencioso: (v) => { setVal(v); try { const l = _lerLocal(K); _gravarLocal(K, v, l && l.base); } catch {} }};
   return [val, set];
 };
 
@@ -3351,6 +3423,13 @@ const Orders = ({orders,setOrders,products,setProducts,modelos=[],stockSup=[],se
       } else setProducts(prev=>estoqueAplica(prev,baixa,+1));
       extra={estoqueDevolvido:true};
       showSavedGlobal(`📦 Voltou pro estoque: ${estoqueBaixaTxt(baixa)}`);
+    }
+    // Financeiro: o que ainda não foi recebido sai junto; o que já foi pago fica (e avisa)
+    if(setFinance){
+      const lig=(finance||[]).filter(f=>f&&f.orderId===id&&f.type==="receita");
+      const pend=lig.filter(f=>!f.pago),pagos=lig.filter(f=>f.pago);
+      if(pend.length){setFinance(prev=>prev.filter(f=>!(f&&f.orderId===id&&f.type==="receita"&&!f.pago)));showSavedGlobal(`💰 ${pend.length} lançamento(s) a receber deste pedido removido(s) do financeiro`);}
+      if(pagos.length)setTimeout(()=>alert(`Este pedido tem ${pagos.length} pagamento(s) já recebido(s) (${fmtBRL(pagos.reduce((a,f)=>a+Number(f.value||0),0))}). Eles continuam no financeiro — se for devolver o dinheiro, lance a devolução em Contas a Pagar.`),300);
     }
     setOrders(prev=>reorderQ(prev.map(o=>o.id===id?{...o,status:"Cancelado",read:true,...extra}:o)));
   };
@@ -19027,6 +19106,9 @@ function App() {
     if(isLoja)return;
     if(!MODO_SEM_NUVEM&&(!_fbLoaded.orders||!_fbLoaded.finance))return;
     const comLanc=new Set((finance||[]).filter(f=>f&&f.orderId).map(f=>f.orderId));
+    const cancLoja=new Set((orders||[]).filter(o=>o&&o.viaLoja&&o.status==="Cancelado").map(o=>o.id));
+    if(cancLoja.size&&(finance||[]).some(f=>f&&cancLoja.has(f.orderId)&&f.type==="receita"&&!f.pago))
+      setFinance(prev=>prev.filter(f=>!(f&&cancLoja.has(f.orderId)&&f.type==="receita"&&!f.pago)));
     const pend=(orders||[]).filter(o=>o&&o.viaLoja&&!o.lancGerado&&o.status!=="Cancelado"&&!_lancLojaRef.current.has(o.id));
     if(!pend.length)return;
     pend.forEach(o=>_lancLojaRef.current.add(o.id));
