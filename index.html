@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v202 · 2026-12-18 copias-no-indexeddb";
+const APP_BUILD = "v203 · 2026-12-18 corrigir-transferencia";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5333,7 +5333,43 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
     if(cForm.id)setContas(prev=>prev.map(c=>c.id===cForm.id?dados:limpaOutras(c)));else setContas(prev=>[...prev.map(limpaOutras),{...dados,id:uid()}]);
     setContaModal(false);showSavedGlobal("Conta salva!");
   };
-  const doTrans=()=>{const v=Number(tForm.valor);setContas(prev=>prev.map(c=>c.id===tForm.de?{...c,saldo:(c.saldo||0)-v}:c.id===tForm.para?{...c,saldo:(c.saldo||0)+v}:c));const de=contas.find(c=>c.id===tForm.de);const para=contas.find(c=>c.id===tForm.para);setFinance(prev=>[...prev,{id:uid(),type:"despesa",desc:`Transferência → ${para?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.de,isTransferencia:true},{id:uid(),type:"receita",desc:`Transferência ← ${de?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.para,isTransferencia:true}]);setTransModal(false);showSavedGlobal("Transferência feita — é só movimento entre contas, não entra no Lucro/Resultado.");};
+  // acha a outra metade (entrada) de uma transferência
+  const parDaTransf=(sai)=>{
+    if(sai.transfId)return finance.find(x=>x.transfId===sai.transfId&&x.id!==sai.id)||null;
+    const de=contas.find(c=>c.id===sai.contaId);
+    return finance.find(x=>x.isTransferencia&&x.type==="receita"&&!x.transfId&&x.date===sai.date&&Number(x.value)===Number(sai.value)&&(!de||x.desc===`Transferência ← ${de.nome}`))||null;
+  };
+  const doTrans=()=>{
+    const v=Number(tForm.valor);
+    if(!(v>0)){alert("Informe o valor.");return;}
+    if(!tForm.de||!tForm.para||tForm.de===tForm.para){alert("Escolha duas contas diferentes.");return;}
+    const de=contas.find(c=>c.id===tForm.de);const para=contas.find(c=>c.id===tForm.para);
+    // editando: desfaz a transferência antiga (saldos e lançamentos) antes de gravar a nova
+    const ant=tForm.editId?finance.find(x=>x.id===tForm.editId):null;
+    const antPar=ant?parDaTransf(ant):null;
+    const antV=ant?Number(ant.value)||0:0;
+    setContas(prev=>prev.map(c=>{let sd=c.saldo||0;
+      if(ant){if(c.id===ant.contaId)sd+=antV;if(antPar&&c.id===antPar.contaId)sd-=antV;}
+      if(c.id===tForm.de)sd-=v;if(c.id===tForm.para)sd+=v;
+      return sd!==(c.saldo||0)?{...c,saldo:sd}:c;}));
+    const transfId=(ant&&ant.transfId)||uid();
+    const tira=new Set([ant&&ant.id,antPar&&antPar.id].filter(Boolean));
+    setFinance(prev=>[...prev.filter(x=>!tira.has(x.id)),
+      {id:(ant&&ant.id)||uid(),transfId,type:"despesa",desc:`Transferência → ${para?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.de,isTransferencia:true,nota:tForm.nota||""},
+      {id:(antPar&&antPar.id)||uid(),transfId,type:"receita",desc:`Transferência ← ${de?.nome}`,value:v,date:tForm.data,category:"Transferência",centrocusto:"Transferência",pago:true,contaId:tForm.para,isTransferencia:true,nota:tForm.nota||""}]);
+    setTransModal(false);
+    showSavedGlobal(ant?"Transferência corrigida — saldos das contas ajustados.":"Transferência feita — é só movimento entre contas, não entra no Lucro/Resultado.");
+  };
+  const editarTransf=(sai)=>{const par=parDaTransf(sai);setTForm({de:sai.contaId||"",para:(par&&par.contaId)||"",valor:Number(sai.value)||0,data:sai.date||today,nota:sai.nota||"",editId:sai.id});setTransModal(true);};
+  const excluirTransf=(sai)=>{
+    const par=parDaTransf(sai);const v=Number(sai.value)||0;
+    const de=contas.find(c=>c.id===sai.contaId),para=par&&contas.find(c=>c.id===par.contaId);
+    if(!window.confirm(`Excluir a transferência de ${fmtBRL(v)} (${de?.nome||"—"} → ${para?.nome||"—"}) de ${fmtDate(sai.date)}?\n\nOs saldos das duas contas voltam como estavam.`))return;
+    setContas(prev=>prev.map(c=>{let sd=c.saldo||0;if(c.id===sai.contaId)sd+=v;if(par&&c.id===par.contaId)sd-=v;return sd!==(c.saldo||0)?{...c,saldo:sd}:c;}));
+    const tira=new Set([sai.id,par&&par.id].filter(Boolean));
+    setFinance(prev=>prev.filter(x=>!tira.has(x.id)));
+    showSavedGlobal("Transferência excluída — saldos ajustados.");
+  };
 
   const StatusBtn=({f,c=false})=>{
     const s=getStatus(f);
@@ -5792,12 +5828,16 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:8}}>Transferências entre contas são só movimento — não contam como recebido nem como pago.</div>
         <Card style={{padding:0,overflow:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse",minWidth:360}}>
-            <thead><tr style={{background:C.linho}}>{["Data","De","Para","Valor"].map(h=><th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:10,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,borderBottom:`1px solid ${C.areia}`}}>{h}</th>)}</tr></thead>
+            <thead><tr style={{background:C.linho}}>{["Data","De","Para","Valor",""].map(h=><th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:10,fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",color:C.oliva,borderBottom:`1px solid ${C.areia}`}}>{h}</th>)}</tr></thead>
             <tbody>{finance.filter(f=>f.isTransferencia&&f.type==="despesa"&&noPeriodo(f.date)).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(f=>{const de=contas.find(c=>c.id===f.contaId);return(<tr key={f.id} style={{borderBottom:`1px solid ${C.linho}`}}>
               <td style={{padding:"8px 10px",fontSize:12,color:C.oliva,whiteSpace:"nowrap"}}>{fmtDate(f.date)}</td>
               <td style={{padding:"8px 10px",fontSize:12}}>{de?.nome||"—"}</td>
-              <td style={{padding:"8px 10px",fontSize:12}}>{(f.desc||"").replace("Transferência → ","")}</td>
+              <td style={{padding:"8px 10px",fontSize:12}}>{(f.desc||"").replace("Transferência → ","")}{f.nota?<div style={{fontSize:10,color:C.oliva}}>{f.nota}</div>:null}</td>
               <td style={{padding:"8px 10px",fontSize:13,fontWeight:700}}>{fmtBRL(vef(f))}</td>
+              <td style={{padding:"8px 6px",whiteSpace:"nowrap"}}>
+                <button title="Corrigir" onClick={()=>editarTransf(f)} style={{border:"none",background:"none",cursor:"pointer",fontSize:13,color:C.cafe}}>✎</button>
+                <button title="Excluir" onClick={()=>excluirTransf(f)} style={{border:"none",background:"none",cursor:"pointer",fontSize:13,color:C.vermelho}}>🗑</button>
+              </td>
             </tr>);})}
             </tbody>
           </table>
@@ -5998,7 +6038,8 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
         </div>
       </Modal>}
 
-      {transModal&&<Modal title="Transferência entre contas" onClose={()=>setTransModal(false)}>
+      {transModal&&<Modal title={tForm.editId?"Corrigir transferência":"Transferência entre contas"} onClose={()=>setTransModal(false)}>
+        {tForm.editId&&<div style={{fontSize:11,color:C.oliva,marginBottom:8}}>Ao salvar, a transferência antiga é desfeita (os saldos voltam) e a corrigida é aplicada.</div>}
         <div style={{display:"flex",flexDirection:"column",gap:12}}>
           <Sel label="Da conta" value={tForm.de} onChange={v=>setTForm(f=>({...f,de:v}))} options={porNomeAZ(contas).map(c=>({v:c.id,l:c.nome}))}/>
           <Sel label="Para conta" value={tForm.para} onChange={v=>setTForm(f=>({...f,para:v}))} options={porNomeAZ(contas).map(c=>({v:c.id,l:c.nome}))}/>
@@ -6006,7 +6047,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
           <Inp label="Data" type="date" value={tForm.data} onChange={v=>setTForm(f=>({...f,data:v}))}/>
           <Inp label="Observação" value={tForm.nota} onChange={v=>setTForm(f=>({...f,nota:v}))}/>
         </div>
-        <div style={{display:"flex",gap:10,marginTop:16,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setTransModal(false)}>Cancelar</Btn><Btn onClick={doTrans}>Transferir</Btn></div>
+        <div style={{display:"flex",gap:10,marginTop:16,justifyContent:"flex-end"}}><Btn v="ghost" onClick={()=>setTransModal(false)}>Cancelar</Btn><Btn onClick={doTrans}>{tForm.editId?"Salvar correção":"Transferir"}</Btn></div>
       </Modal>}
     </div>
   );
