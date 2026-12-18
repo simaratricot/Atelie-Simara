@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v201 · 2026-12-18 lancar-ja-baixado";
+const APP_BUILD = "v202 · 2026-12-18 copias-no-indexeddb";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -719,9 +719,38 @@ const _fbOk = {};
 // Modo seguro: abrir o app com ?semnuvem=1 NÃO lê nem grava nada na nuvem — só mostra o que está guardado neste aparelho.
 // Serve pra resgatar dados antigos de um aparelho (e baixar um backup) sem risco de sobrescrever a nuvem.
 const MODO_SEM_NUVEM = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("semnuvem") === "1";
+// ── Cópias de segurança deste aparelho ficam no IndexedDB (cabe muito mais) ──
+// Antes ficavam no localStorage junto com os dados e enchiam o espaço (limite ~5 MB).
+const CopiasDB = (() => {
+  let p = null;
+  const abrir = () => p || (p = new Promise(res => {
+    try { const rq = indexedDB.open("atelie_copias_db", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("c");
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null);
+    } catch { res(null); }
+  }));
+  const tx = async (modo, fn) => { const d = await abrir(); if (!d) return null; return new Promise(res => { try { const t = d.transaction("c", modo); const r = fn(t.objectStore("c")); t.oncomplete = () => res(r && r.result !== undefined ? r.result : true); t.onerror = () => res(null); } catch { res(null); } }); };
+  return {
+    put: (k, v) => tx("readwrite", st => st.put(v, k)),
+    get: (k) => tx("readonly", st => st.get(k)),
+    todas: async () => { const d = await abrir(); if (!d) return []; return new Promise(res => { const out = []; try { const rq = d.transaction("c").objectStore("c").openCursor(); rq.onsuccess = () => { const c = rq.result; if (!c) return res(out); out.push({k: c.key, v: c.value}); c.continue(); }; rq.onerror = () => res(out); } catch { res(out); } }); },
+  };
+})();
+// muda as cópias antigas do localStorage para o IndexedDB (libera espaço) — roda uma vez ao abrir
+(async () => {
+  try {
+    const nomes = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ""; if (k.startsWith("atelie_conf_") || k.startsWith("atelie_bkp_") || (k.startsWith("atelie_") && k.endsWith("_bk"))) nomes.push(k); }
+    for (const k of nomes) {
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      const ok = await CopiasDB.put(k.replace("atelie_", ""), v);
+      if (ok) localStorage.removeItem(k);
+    }
+  } catch {}
+})();
 // Guarda neste aparelho a cópia que seria substituída pela da nuvem (se a nuvem tiver bem menos itens)
 const _guardarAnterior = (key, local) => {
-  try { if (local && Array.isArray(local.value) && local.value.length) localStorage.setItem("atelie_bkp_" + key, JSON.stringify({salvoEm: Date.now(), value: local.value})); } catch {}
+  try { if (local && Array.isArray(local.value) && local.value.length) CopiasDB.put("bkp_" + key, {salvoEm: Date.now(), value: local.value}); } catch {}
 };
 const _semNuvem = new Set();
 const _avisoSemNuvem = (key, ok) => {
@@ -987,11 +1016,13 @@ const _marcarBase = (K, t) => {
 const _guardarConflito = (key, local) => {
   try {
     if (!local || local.value == null || (Array.isArray(local.value) && !local.value.length)) return;
-    const k = "atelie_conf_" + key;
-    const lista = JSON.parse(localStorage.getItem(k) || "[]");
-    if (lista[0] && JSON.stringify(lista[0].value) === JSON.stringify(local.value)) return;
-    lista.unshift({salvoEm: Date.now(), value: local.value});
-    localStorage.setItem(k, JSON.stringify(lista.slice(0, 3)));
+    const k = "conf_" + key, copia = {salvoEm: Date.now(), value: local.value};
+    CopiasDB.get(k).then(l => {
+      const lista = Array.isArray(l) ? l : [];
+      if (lista[0] && JSON.stringify(lista[0].value) === JSON.stringify(copia.value)) return;
+      lista.unshift(copia);
+      CopiasDB.put(k, lista.slice(0, 5));
+    });
   } catch {}
 };
 // Registro das chaves em uso (usado pela tela de recuperação)
@@ -15757,7 +15788,7 @@ const StorageMonitor = () => {
         if (!localStorage.hasOwnProperty(k)) continue;
         const size = (localStorage[k].length * 2) / 1024;
         if (k.startsWith("atelie_") && !k.endsWith("_bk")) {
-          keys.push({k: k.replace("atelie_",""), size: size.toFixed(1)});
+          keys.push({k: k.replace("atelie_",""), size: Number(size.toFixed(1))});
           total += size;
         }
       }
@@ -15775,6 +15806,7 @@ const StorageMonitor = () => {
       </div>
       <PBar pct={info.pct} color={cor} h={6}/>
       {info.pct > 70 && <div style={{fontSize:11,color:C.vermelho,marginTop:6,fontWeight:600}}>⚠ Espaço quase cheio! Faça backup e evite adicionar muitas fotos em alta resolução.</div>}
+      <div style={{fontSize:11,color:C.oliva,marginTop:6}}>O que mais ocupa: {[...info.keys].sort((a,b)=>b.size-a.size).slice(0,5).map(x=>`${x.k} ${Math.round(x.size)} KB`).join(" · ")}</div>
       {info.pct <= 70 && <div style={{fontSize:11,color:C.oliva,marginTop:6}}>✓ Espaço disponível para seus dados.</div>}
     </div>
   );
@@ -16011,6 +16043,13 @@ const Config = ({config,setConfig,frases,setFrases,banners,setBanners,depoimento
           if(c&&Array.isArray(c.value)&&c.value.length)achadas.push({rotulo:`Cópia deste aparelho (${k})`,dados:{[k]:c.value},resumo:`${c.value.length} ${k}`});
         }
       }
+    }catch{}
+    try{
+      const todas=await CopiasDB.todas();
+      todas.forEach(({k,v})=>{
+        if(k.startsWith("conf_")){const kk=k.replace("conf_","");(Array.isArray(v)?v:[]).forEach(c=>{if(c&&Array.isArray(c.value)&&c.value.length)achadas.push({rotulo:`Cópia deste aparelho (${kk}) de ${new Date(c.salvoEm).toLocaleString("pt-BR")}`,dados:{[kk]:c.value},resumo:`${c.value.length} ${kk}`});});}
+        else if(k.startsWith("bkp_")){const kk=k.replace("bkp_","");if(v&&Array.isArray(v.value)&&v.value.length)achadas.push({rotulo:`Cópia deste aparelho (${kk}) de ${new Date(v.salvoEm||Date.now()).toLocaleString("pt-BR")}`,dados:{[kk]:v.value},resumo:`${v.value.length} ${kk}`});}
+      });
     }catch{}
     try{
       const snap=await db.collection("atelie_backups").get({source:"server"});
