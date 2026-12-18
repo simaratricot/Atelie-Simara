@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v200 · 2026-12-12 protege-lancamentos-novos";
+const APP_BUILD = "v201 · 2026-12-18 lancar-ja-baixado";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5278,6 +5278,13 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
       const vencimento=pfVencimentoFatura(cartao?.diaVencimento||10,cartao?.diaFechamento||1,competencia);
       setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false,competencia,mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7),dataVencimento:vencimento,faturaId:""}]);
       showSavedGlobal("Lançamento salvo!");
+    } else if(form.jaBaixado){
+      // já pago/recebido: entra baixado, com a data real do pagamento, e ajusta o saldo da conta
+      if(!form.dataBaixa){alert("Informe a data do pagamento real.");return;}
+      const {jaBaixado,dataBaixa,...resto}=form;const v=Number(form.value)||0;
+      setFinance(prev=>[...prev,{...resto,id:uid(),value:v,pago:true,pagoParcial:false,dataPagamento:dataBaixa,valorPago:v,juros:0,desconto:0,mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7)}]);
+      if(form.contaId){const delta=form.type==="receita"?v:-v;setContas(prev=>prev.map(c=>c.id===form.contaId?{...c,saldo:(c.saldo||0)+delta}:c));}
+      showSavedGlobal(`Lançamento salvo como ${form.type==="receita"?"recebido":"pago"} em ${fmtDate(dataBaixa)}!`);
     } else {
       setFinance(prev=>[...prev,{...form,id:uid(),value:Number(form.value),pago:false,mesCompetencia:form.mesCompetencia||String(form.date||today).slice(0,7)}]);
       showSavedGlobal("Lançamento salvo!");
@@ -5840,6 +5847,17 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
               options={[...catsAtivas(form.type).map(c=>c.nome),{v:"__nova__",l:"+ nova categoria..."}]}/>
           </div>
           <Sel label="Conta" value={form.contaId} onChange={v=>setForm(f=>({...f,contaId:v,contaManual:true}))} options={[{v:"",l:"Nenhuma"},...contas.filter(c=>c.tipo!=="Cartão de crédito").map(c=>({v:c.id,l:c.nome}))]}/>
+          {/* lançar já como baixado (conciliação): só para lançamento avulso, sem cartão e sem recorrência */}
+          {!editId&&!form.fixa&&!(form.type==="despesa"&&form.formaPagamento==="Cartão de crédito")&&<div style={{background:form.jaBaixado?"#EAF4EA":C.linho,border:`1px solid ${form.jaBaixado?"#9CC79C":C.areia}`,borderRadius:6,padding:"10px 12px"}}>
+            <label style={{display:"flex",gap:8,alignItems:"center",cursor:"pointer",fontSize:13,color:C.cafe,fontWeight:600}}>
+              <input type="checkbox" checked={!!form.jaBaixado} onChange={e=>{const on=e.target.checked;setForm(f=>({...f,jaBaixado:on,dataBaixa:f.dataBaixa||f.dataVencimento||f.date||today}));}} style={{width:16,height:16,accentColor:C.oliva}}/>
+              ✅ Já {form.type==="receita"?"recebido":"pago"} — lançar como baixado
+            </label>
+            {form.jaBaixado&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:8}}>
+              <Inp label={`Data ${form.type==="receita"?"do recebimento":"do pagamento"} (real)`} type="date" value={form.dataBaixa||""} onChange={v=>setForm(f=>({...f,dataBaixa:v}))}/>
+              <div style={{fontSize:11,color:C.oliva,alignSelf:"end",lineHeight:1.4}}>{form.contaId?<>{form.type==="receita"?"Entra na":"Sai da"} conta <b>{(contas.find(c=>c.id===form.contaId)||{}).nome}</b> e o saldo dela é ajustado.</>:<span style={{color:"#8A6D00"}}>Escolha a <b>Conta</b> acima para o saldo bater com o extrato.</span>}</div>
+            </div>}
+          </div>}
           {form.type==="despesa"&&projects.length>0&&(()=>{
             const pj=projects.find(p=>p.id===form.projetoId);
             const itens=(pj&&pj.itens)||[];
