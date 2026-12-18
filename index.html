@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v203 · 2026-12-18 corrigir-transferencia";
+const APP_BUILD = "v205 · 2026-12-18 outras-receitas-no-relatorio";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -5443,6 +5443,7 @@ const Finance = ({finance,setFinance,orders,contas,setContas,clients=[],categori
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:14,alignItems:"center"}}>
         {!esconderAbas&&<Tabs tabs={[{k:"rec",l:"Contas a Receber"},{k:"pag",l:"Contas a Pagar"},{k:"cx",l:"Fluxo de Caixa"},{k:"contas",l:"💳 Contas Bancárias"}]} active={tab} set={setTab}/>}
         <div style={{marginLeft:esconderAbas?0:"auto",display:"flex",gap:8}}>
+          {(tab==="rec"||tab==="pag")&&contas.filter(c=>c.tipo!=="Cartão de crédito").length>1&&<Btn v="ghost" onClick={()=>{const cs=porNomeAZ(contas.filter(c=>c.tipo!=="Cartão de crédito"));setTForm({de:cs[0]?.id||"",para:cs[1]?.id||"",valor:0,data:today,nota:""});setTransModal(true);}}>⇄ Transferência</Btn>}
           <Btn onClick={()=>{setEditId(null);setForm(formVazio());setFormModal(true);}}>+ Lançamento</Btn>
         </div>
       </div>
@@ -15507,8 +15508,18 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
     return {...fr,recebido,aReceber,total:recebido+aReceber};
   });
 
-  const recTotal=frentes.reduce((a,f)=>a+f.recebido,0);
-  const recPend=frentes.reduce((a,f)=>a+f.aReceber,0);
+  // ── outras receitas: tudo que entrou e não é das 3 frentes (rendimentos, reembolsos, Pessoal…)
+  // fica de fora só o pró-labore, que é a outra ponta de uma retirada já contada como despesa
+  const ehRetirada=f=>/pró-labore|retirada do negócio/i.test(String(f.category||""));
+  const outrasRec=financePer.filter(f=>f.type==="receita"&&!FRENTES_DEF.some(fr=>fr.match(f))&&!ehRetirada(f));
+  const outras={nome:"Outras receitas",cor:"#6B7A8F",
+    recebido:outrasRec.filter(f=>f.pago).reduce((a,f)=>a+vef(f),0),
+    aReceber:outrasRec.filter(f=>!f.pago).reduce((a,f)=>a+vef(f),0)};
+  outras.total=outras.recebido+outras.aReceber;
+  outras.porCat=Object.entries(outrasRec.reduce((acc,f)=>{const k=f.category||f.tipoNegocio||"Sem categoria";acc[k]=(acc[k]||0)+vef(f);return acc;},{})).sort((a,b)=>b[1]-a[1]);
+  const fatFrentes=frentes.reduce((a,f)=>a+f.total,0);
+  const recTotal=frentes.reduce((a,f)=>a+f.recebido,0)+outras.recebido;
+  const recPend=frentes.reduce((a,f)=>a+f.aReceber,0)+outras.aReceber;
   const fatTotal=recTotal+recPend;
   const despTotal=financePer.filter(f=>f.type==="despesa").reduce((a,f)=>a+vef(f),0);
   const invTotal=financePer.filter(f=>f.centrocusto==="Investimentos").reduce((a,f)=>a+vef(f),0);
@@ -15545,9 +15556,9 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
       </div>
 
       <Card style={{marginBottom:14}}>
-        <h3 style={{fontSize:14,marginBottom:12}}>As três frentes</h3>
+        <h3 style={{fontSize:14,marginBottom:12}}>As três frentes{outras.total>0?" + outras receitas":""}</h3>
         {frentes.some(fr=>fr.total>0)&&<div style={{marginBottom:16}}>
-          <PieChart data={frentes.map(fr=>({label:fr.nome,value:fr.total,color:fr.cor}))}/>
+          <PieChart data={[...frentes,...(outras.total>0?[outras]:[])].map(fr=>({label:fr.nome,value:fr.total,color:fr.cor}))}/>
         </div>}
         <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
           {frentes.map(fr=>(
@@ -15558,6 +15569,13 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
               <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"5px 0 0",borderTop:`1px solid ${C.linho}`,marginTop:4}}><span style={{fontWeight:600}}>Total</span><b style={{color:fr.cor}}>{fmtBRL(fr.total)}</b></div>
             </div>
           ))}
+          {outras.total>0&&<div style={{flex:"1 1 180px",border:`1px dashed ${C.areia}`,borderRadius:8,padding:"12px 14px"}}>
+            <div style={{fontSize:12,fontWeight:700,color:outras.cor,marginBottom:8,textTransform:"uppercase",letterSpacing:"0.5px"}}>Outras receitas</div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"3px 0"}}><span style={{color:C.oliva}}>Recebido</span><b>{fmtBRL(outras.recebido)}</b></div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"3px 0"}}><span style={{color:C.oliva}}>A receber</span><b style={{color:outras.aReceber>0?C.dourado:C.oliva}}>{fmtBRL(outras.aReceber)}</b></div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"5px 0 0",borderTop:`1px solid ${C.linho}`,marginTop:4}}><span style={{fontWeight:600}}>Total</span><b style={{color:outras.cor}}>{fmtBRL(outras.total)}</b></div>
+            <div style={{fontSize:10,color:C.oliva,marginTop:6}}>{outras.porCat.slice(0,4).map(([k,v])=>`${k}: ${fmtBRL(v)}`).join(" · ")}</div>
+          </div>}
         </div>
       </Card>
 
@@ -15759,7 +15777,7 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
       <div style={{display:"flex",gap:14,flexWrap:"wrap",marginBottom:14}}>
         <Card style={{flex:1,minWidth:200}}>
           <h3 style={{fontSize:14,marginBottom:12}}>Resumo financeiro {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
-          {[["Faturamento total (3 frentes)",fmtBRL(fatTotal)],["Já recebido",fmtBRL(recTotal)],["A receber",fmtBRL(recPend)],["Total despesas",fmtBRL(despTotal)],["Lucro líquido",fmtBRL(lucro)],["Investimentos",fmtBRL(invTotal)],["Saldo das contas (atual)",fmtBRL(saldoContas)]].map(([l,v])=>(
+          {[["Faturamento das 3 frentes",fmtBRL(fatFrentes)],...(outras.total>0?[["Outras receitas",fmtBRL(outras.total)]]:[]),["Receita total",fmtBRL(fatTotal)],["Já recebido",fmtBRL(recTotal)],["A receber",fmtBRL(recPend)],["Total despesas",fmtBRL(despTotal)],["Lucro líquido",fmtBRL(lucro)],["Investimentos",fmtBRL(invTotal)],["Saldo das contas (atual)",fmtBRL(saldoContas)]].map(([l,v])=>(
             <div key={l} style={{display:"flex",justifyContent:"space-between",padding:"7px 0",borderBottom:`1px solid ${C.linho}`}}><span style={{fontSize:12,color:C.oliva}}>{l}</span><span style={{fontSize:13,fontWeight:700}}>{v}</span></div>
           ))}
         </Card>
