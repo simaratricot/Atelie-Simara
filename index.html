@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v205 · 2026-12-18 outras-receitas-no-relatorio";
+const APP_BUILD = "v206 · 2026-12-21 excluido-nao-volta";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -872,6 +872,9 @@ const fbSave = (key, value) => {
       if (Array.isArray(value)) {
         try {
           const cur = await db.collection("atelie").doc(key).get({source: "server"});
+          if (cur.exists) _apagJuntar(key, cur.data().apagados);
+          { const limpo = _tirarApagados(key, value);
+            if (limpo !== value) { value = limpo; _ultimoValor[key] = value; if (_registro[key] && _registro[key].setSilencioso) _registro[key].setSilencioso(value); } }
           const l = _lerLocal("atelie_" + key);
           const base = l && l.base !== undefined ? l.base : null;
           if (cur.exists && (cur.data().updated || 0) !== base) {
@@ -879,7 +882,7 @@ const fbSave = (key, value) => {
             if (Array.isArray(cloudArr)) {
               const baseIds = _baseIdsLer(key);
               const aqui = new Set(value.map(x => x && x.id).filter(Boolean));
-              const novosLa = cloudArr.filter(x => x && x.id && !aqui.has(x.id) && !(baseIds && baseIds.has(x.id)));
+              const novosLa = _tirarApagados(key, cloudArr.filter(x => x && x.id && !aqui.has(x.id) && !(baseIds && baseIds.has(x.id))));
               // apagados no outro aparelho: estavam na última sincronização, não estão mais na nuvem
               const laIds = new Set(cloudArr.map(x => x && x.id).filter(Boolean));
               const apagadosLa = baseIds ? value.filter(x => x && x.id && baseIds.has(x.id) && !laIds.has(x.id)).map(x => x.id) : [];
@@ -930,10 +933,8 @@ const fbSave = (key, value) => {
 
       // Salva no Firebase
       const _t = Date.now();
-      await db.collection("atelie").doc(key).set({
-        value: json,
-        updated: _t
-      });
+      const _ap = _apagParaNuvem(key, value);
+      await db.collection("atelie").doc(key).set(_ap ? { value: json, updated: _t, apagados: _ap } : { value: json, updated: _t });
       _marcarBase("atelie_" + key, _t);
       _pendConfirmar(key, value);
       _baseIdsGravar(key, value);
@@ -972,10 +973,48 @@ const _pendGravar=(key,m)=>{try{if(Object.keys(m).length)localStorage.setItem(_p
 const _pendAtualizar=(key,prev,next)=>{
   if(!Array.isArray(next)||COLECAO_POR_ITEM.has(key))return;
   const ant=new Set((Array.isArray(prev)?prev:[]).map(x=>x&&x.id).filter(Boolean));
-  const m=_pendLer(key);const atuais=new Set();
-  next.forEach(x=>{if(!x||!x.id)return;atuais.add(x.id);if(!ant.has(x.id)||m[x.id])m[x.id]=x;});
+  const m=_pendLer(key);const atuais=new Set();const pts=_pendTsLer(key);const agora=Date.now();
+  next.forEach(x=>{if(!x||!x.id)return;atuais.add(x.id);
+    if(!ant.has(x.id)){m[x.id]=x;pts[x.id]=agora;}
+    else if(m[x.id]){if(JSON.stringify(m[x.id])!==JSON.stringify(x))pts[x.id]=agora;m[x.id]=x;}});
   Object.keys(m).forEach(id=>{if(!atuais.has(id))delete m[id];});
+  Object.keys(pts).forEach(id=>{if(!m[id])delete pts[id];});
   _pendGravar(key,m);
+  try{if(Object.keys(pts).length)localStorage.setItem(_pendTsK(key),JSON.stringify(pts));else localStorage.removeItem(_pendTsK(key));}catch{}
+};
+// ── Lista de EXCLUÍDOS (lápides) ──
+// Tudo que você exclui fica anotado aqui (e na nuvem, junto da lista). Assim, se outro
+// aparelho — ou uma cópia antiga guardada como "pendente" — tentar trazer o item de volta,
+// ele é barrado. Só volta se for recriado/restaurado DEPOIS da exclusão.
+const _apagK=(key)=>"atelie_apag_"+key;
+const _apagLer=(key)=>{try{return JSON.parse(localStorage.getItem(_apagK(key))||"{}")||{};}catch{return {};}};
+// valor positivo = excluído naquele instante; negativo = recriado/restaurado naquele instante
+const _apagGravar=(key,m)=>{try{let e=Object.entries(m);if(e.length>1500){e.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));e=e.slice(0,1500);}if(e.length)localStorage.setItem(_apagK(key),JSON.stringify(Object.fromEntries(e)));else localStorage.removeItem(_apagK(key));}catch{}};
+const _apagJuntar=(key,daNuvem)=>{
+  let o=daNuvem;if(typeof o==="string"){try{o=JSON.parse(o);}catch{o=null;}}
+  const m=_apagLer(key);if(!o||typeof o!=="object")return m;let mud=false;
+  Object.entries(o).forEach(([id,ts])=>{ts=Number(ts)||0;if(!m[id]||Math.abs(m[id])<Math.abs(ts)){m[id]=ts;mud=true;}});
+  if(mud)_apagGravar(key,m);return m;
+};
+const _pendTsK=(key)=>"atelie_pendts_"+key;
+const _pendTsLer=(key)=>{try{return JSON.parse(localStorage.getItem(_pendTsK(key))||"{}")||{};}catch{return {};}};
+const _apagAtualizar=(key,prev,next)=>{
+  if(!Array.isArray(next)||!Array.isArray(prev)||COLECAO_POR_ITEM.has(key))return;
+  const ant=new Set(prev.map(x=>x&&x.id).filter(Boolean)),nov=new Set(next.map(x=>x&&x.id).filter(Boolean));
+  const m=_apagLer(key);let mud=false;const agora=Date.now();
+  ant.forEach(id=>{if(!nov.has(id)){m[id]=agora;mud=true;}});
+  nov.forEach(id=>{if(!ant.has(id)&&m[id]>0){m[id]=-agora;mud=true;}});
+  if(mud)_apagGravar(key,m);
+};
+// tira da lista o que foi excluído — a não ser que tenha sido mexido aqui DEPOIS da exclusão
+const _tirarApagados=(key,arr)=>{
+  if(!Array.isArray(arr)||COLECAO_POR_ITEM.has(key))return arr;const ap=_apagLer(key);if(!Object.keys(ap).length)return arr;
+  const pts=_pendTsLer(key);
+  const out=arr.filter(x=>!(x&&x.id&&ap[x.id]>0&&!((pts[x.id]||0)>ap[x.id])));
+  return out.length===arr.length?arr:out;
+};
+const _apagParaNuvem=(key,value)=>{
+  if(!Array.isArray(value))return null;const m=_apagLer(key);return Object.keys(m).length?JSON.stringify(m):null;
 };
 const _pendConfirmar=(key,value)=>{
   if(!Array.isArray(value))return;const m=_pendLer(key);if(!Object.keys(m).length)return;
@@ -987,7 +1026,7 @@ const _baseIdsLer=(key)=>{try{const a=JSON.parse(localStorage.getItem("atelie_ba
 const _baseIdsGravar=(key,arr)=>{try{if(Array.isArray(arr))localStorage.setItem("atelie_baseids_"+key,JSON.stringify(arr.map(x=>x&&x.id).filter(Boolean)));}catch{}};
 const _comPendentes=(key,cloudVal)=>{
   if(!Array.isArray(cloudVal))return cloudVal;const m=_pendLer(key);const ids=Object.keys(m);if(!ids.length)return cloudVal;
-  const tem=new Set(cloudVal.map(x=>x&&x.id));const faltam=ids.filter(id=>!tem.has(id)).map(id=>m[id]);
+  const tem=new Set(cloudVal.map(x=>x&&x.id));const faltam=_tirarApagados(key,ids.filter(id=>!tem.has(id)).map(id=>m[id]));
   return faltam.length?[...cloudVal,...faltam]:cloudVal;
 };
 const _lerLocal = (K) => {
@@ -1107,6 +1146,7 @@ const useStorage = (key, initial) => {
         try {
           cloudVal = JSON.parse(doc.data().value);
           cloudTs = doc.data().updated || 0;
+          _apagJuntar(key, doc.data().apagados);
         } catch {
           _fbOk[key] = false;
           showSaveError(`⚠ Não consegui ler "${key}" da nuvem (dado ilegível). Por segurança nada será gravado na nuvem para essa parte até eu verificar — me avise.`);
@@ -1136,13 +1176,13 @@ const useStorage = (key, initial) => {
           fbSave(key, local.value);
         } else {
           if (local && JSON.stringify(local.value) !== JSON.stringify(cloudVal) && local.ts > cloudTs) _guardarConflito(key, local);
-          const junto = _comPendentes(key, cloudVal);
+          const junto = _comPendentes(key, _tirarApagados(key, cloudVal));
           _baseIdsGravar(key, cloudVal);
           setVal(junto);
           lastTs.current = cloudTs;
           _gravarLocal(K, cloudVal, cloudTs);
           _fbOk[key] = true;
-          if (junto !== cloudVal) { _gravarLocal(K, junto, cloudTs); fbSave(key, junto); showSaveError(`↺ ${junto.length-cloudVal.length} lançamento(s) de "${key}" feitos neste aparelho ainda não estavam na nuvem — juntei de volta e estou salvando.`); }
+          if (junto !== cloudVal) { _gravarLocal(K, junto, cloudTs); fbSave(key, junto); if (junto.length > cloudVal.length) showSaveError(`↺ ${junto.length-cloudVal.length} lançamento(s) de "${key}" feitos neste aparelho ainda não estavam na nuvem — juntei de volta e estou salvando.`); }
         }
       } else if (local) {
         // Nunca salvou na nuvem, mas já existe algo aqui — envia pra nuvem agora
@@ -1198,13 +1238,14 @@ const useStorage = (key, initial) => {
         const doc = await db.collection("atelie").doc(key).get({source: "server"});
         if (!doc.exists || _fbPendentes > 0) return;
         const cloudTs = doc.data().updated || 0;
+        _apagJuntar(key, doc.data().apagados);
         const l = _lerLocal(K);
         const base = l && l.base !== undefined ? l.base : 0;
         if (l && cloudTs !== base) {
           const cloudVal = JSON.parse(doc.data().value);
           if (JSON.stringify(cloudVal) !== JSON.stringify(valRef.current)) {
             _guardarConflito(key, l);
-            const junto = _comPendentes(key, cloudVal);
+            const junto = _comPendentes(key, _tirarApagados(key, cloudVal));
             _baseIdsGravar(key, cloudVal);
             setVal(junto); lastTs.current = cloudTs; _gravarLocal(K, junto, cloudTs);
             if (junto !== cloudVal) fbSave(key, junto);
@@ -1226,6 +1267,7 @@ const useStorage = (key, initial) => {
       // a aba for fechada antes do Firebase terminar de salvar na nuvem.
       lastTs.current = Date.now();
       _pendAtualizar(key, prev, next);
+      _apagAtualizar(key, prev, next);
       _gravarLocal(K, COLECAO_POR_ITEM.has(key) ? FotoStore.externalizarLista(next) : next);
       fbSave(key, next);
       showSavedGlobal();
