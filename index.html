@@ -111,7 +111,7 @@ const fmtBRL = v => `R$ ${Number(v||0).toLocaleString("pt-BR",{minimumFractionDi
 // Marca de versão — muda a cada atualização entregue. Serve pra conferir rapidinho,
 // principalmente no celular, se o aparelho já carregou a versão mais nova do app
 // (o navegador às vezes guarda uma cópia antiga em cache e não busca a atualizada).
-const APP_BUILD = "v206 · 2026-12-21 excluido-nao-volta";
+const APP_BUILD = "v208 · 2026-12-22 balanco-investimentos-poupanca";
 const fmtDate = d => d ? new Date(d+"T00:00").toLocaleDateString("pt-BR") : "—";
 const porNomeAZ=(arr)=>[...(arr||[])].sort((a,b)=>String(a&&a.nome||"").localeCompare(String(b&&b.nome||""),"pt-BR",{sensitivity:"base"}));
 const uid = () => `${Date.now()}${Math.floor(Math.random()*9999)}`;
@@ -15469,6 +15469,89 @@ const DIV_PARTES=[{k:"despesas",l:"Despesas",cor:"#8B6B55",ic:"🧾"},{k:"invest
 const DIV_PADRAO={pct:{despesas:55,investimentos:10,voce:35},contas:{despesas:[],investimentos:[],voce:[]}};
 const divCfgDe=(config)=>{const d=(config&&config.divisaoReceitas)||{};return{pct:{...DIV_PADRAO.pct,...(d.pct||{})},contas:{...DIV_PADRAO.contas,...(d.contas||{})}};};
 
+// ── Relatórios: gráfico de entradas x saídas por mês ──
+const RelGraficoMeses=({dados=[]})=>{
+  const [hover,setHover]=useState(null);
+  const estreito=typeof window!=="undefined"&&window.innerWidth<640;
+  const W=estreito?420:760,H=estreito?260:230,pl=4,pr=4,pt=14,pb=estreito?40:34,fs=estreito?15:12;
+  const max=Math.max(1,...dados.map(d=>Math.max(d.ent,d.sai)));
+  const bw=(W-pl-pr)/Math.max(1,dados.length);
+  const y=v=>pt+(H-pt-pb)*(1-v/max);
+  const mesCurto=m=>(estreito?["J","F","M","A","M","J","J","A","S","O","N","D"]:["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"])[Number(m.slice(5,7))-1]+(!estreito&&m.slice(5,7)==="01"?"/"+m.slice(2,4):"");
+  const mesNome=m=>["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][Number(m.slice(5,7))-1]+"/"+m.slice(2,4);
+  const d=hover!=null?dados[hover]:null;
+  return <div style={{position:"relative"}}>
+    <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:"auto",display:"block"}} onMouseLeave={()=>setHover(null)}>
+      {[0.25,0.5,0.75,1].map(t=><line key={t} x1={pl} x2={W-pr} y1={y(max*t)} y2={y(max*t)} stroke={C.areia} strokeWidth="1" strokeDasharray="3 4"/>)}
+      <line x1={pl} x2={W-pr} y1={y(0)} y2={y(0)} stroke={C.areia} strokeWidth="1.5"/>
+      {dados.map((m,i)=>{const x=pl+i*bw,b=Math.min(22,bw*0.3),c=x+bw/2;return <g key={m.mes} onMouseEnter={()=>setHover(i)} onClick={()=>setHover(i)} style={{cursor:"pointer"}}>
+        <rect x={x} y={pt} width={bw} height={H-pt-pb} fill={hover===i?C.c15:"transparent"} rx="6"/>
+        <rect x={c-b-2} y={y(m.ent)} width={b} height={Math.max(0,y(0)-y(m.ent))} fill={C.verde} rx="4"/>
+        <rect x={c+2} y={y(m.sai)} width={b} height={Math.max(0,y(0)-y(m.sai))} fill="#C98B6B" rx="4"/>
+        <text x={c} y={H-12} textAnchor="middle" fontSize={fs} fill={C.oliva} fontFamily="Poppins,sans-serif">{mesCurto(m.mes)}</text>
+      </g>;})}
+    </svg>
+    <div style={{display:"flex",gap:16,flexWrap:"wrap",alignItems:"center",fontSize:12,color:C.oliva,marginTop:4,minHeight:22}}>
+      <span><span style={{display:"inline-block",width:10,height:10,borderRadius:3,background:C.verde,marginRight:6}}/>Entradas</span>
+      <span><span style={{display:"inline-block",width:10,height:10,borderRadius:3,background:"#C98B6B",marginRight:6}}/>Saídas</span>
+      {d?<span style={{marginLeft:"auto",fontWeight:600}}>{mesNome(d.mes)}: entrou {fmtBRL(d.ent)} · saiu {fmtBRL(d.sai)} · <span style={{color:d.ent-d.sai>=0?C.verde:C.vermelho}}>{d.ent-d.sai>=0?"sobrou":"faltou"} {fmtBRL(Math.abs(d.ent-d.sai))}</span></span>
+        :<span style={{marginLeft:"auto",fontStyle:"italic",fontSize:11}}>Passe o dedo/mouse num mês para ver os valores</span>}
+    </div>
+  </div>;
+};
+// ── Relatórios: lista com barras horizontais ──
+const RelBarras=({itens=[],total,detalhe})=>{
+  const max=Math.max(1,...itens.map(i=>i.valor));
+  return <div style={{display:"flex",flexDirection:"column",gap:12}}>
+    {itens.map(it=>{const pct=total>0?Math.round(it.valor/total*100):0;return <div key={it.nome}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,marginBottom:5}}>
+        <span style={{fontSize:13,fontWeight:600,color:C.oliva}}>{it.nome}</span>
+        <span style={{fontSize:13,fontWeight:700,color:C.cafe,whiteSpace:"nowrap"}}>{fmtBRL(it.valor)} <span style={{fontSize:11,fontWeight:500,color:C.oliva,marginLeft:4}}>{pct}%</span></span>
+      </div>
+      <div style={{height:10,background:C.linho,borderRadius:6,overflow:"hidden"}}><div style={{width:`${it.valor/max*100}%`,height:"100%",background:it.cor||C.cafe,borderRadius:6,transition:"width .4s"}}/></div>
+      {detalhe&&detalhe(it)}
+    </div>;})}
+  </div>;
+};
+// ── Relatórios: gráfico do balanço (linha ou barras, com valores) ──
+const RelBalGrafico=({titulo,dados=[],tipo="barra",cor,cor2,corNeg,nota,legenda})=>{
+  const estreito=typeof window!=="undefined"&&window.innerWidth<640;
+  const W=estreito?400:860,H=estreito?220:200,pl=6,pr=6,pt=26,pb=28,fs=estreito?14:12,fv=estreito?12:11.5;
+  const vals=dados.flatMap(d=>[d.v,d.v2??d.v]).filter(v=>isFinite(v));
+  const max=Math.max(0,...vals),min=Math.min(0,...vals);const amp=(max-min)||1;
+  const pbx=pb+(min<0?fv+8:0); // espaço para o valor embaixo das barras negativas
+  const y=v=>pt+(H-pt-pbx)*(max-v)/amp;
+  const bw=(W-pl-pr)/Math.max(1,dados.length);
+  const cx=i=>pl+bw*i+bw/2;
+  const num=v=>{const a=Math.abs(v);const t=estreito&&a>=1000?(a/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+"k":Math.round(a).toLocaleString("pt-BR");return v<0?`(${t})`:t;};
+  const ml=m=>["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"][Number(m.slice(5,7))-1];
+  const linha=(k)=>dados.map((d,i)=>`${i?"L":"M"}${cx(i)},${y(d[k])}`).join(" ");
+  const nada=dados.every(d=>!d.v&&!d.v2);
+  return <div style={{marginBottom:18,background:C.branco,border:`1px solid ${C.linho}`,borderRadius:10,padding:"10px 12px 6px"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,flexWrap:"wrap"}}>
+      <div style={{fontSize:14,fontWeight:600,color:C.cafe}}>{titulo}</div>
+      {nota&&<div style={{fontSize:10.5,color:C.oliva,fontStyle:"italic"}}>{nota}</div>}
+      {legenda&&<div style={{display:"flex",gap:12,fontSize:11,color:C.oliva}}>{legenda.map((l,i)=><span key={l}><span style={{display:"inline-block",width:14,height:3,background:i?cor2:cor,verticalAlign:"middle",marginRight:5,borderRadius:2}}/>{l}</span>)}</div>}
+    </div>
+    {nada?<div style={{fontSize:12,color:C.oliva,fontStyle:"italic",padding:"18px 0"}}>Sem movimento nesses meses.</div>:
+    <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:"auto",display:"block"}}>
+      {[0.25,0.5,0.75].map(t=><line key={t} x1={pl} x2={W-pr} y1={pt+(H-pt-pbx)*t} y2={pt+(H-pt-pbx)*t} stroke={C.linho} strokeWidth="1"/>)}
+      <line x1={pl} x2={W-pr} y1={y(0)} y2={y(0)} stroke={C.areia} strokeWidth="1.5"/>
+      {tipo==="barra"&&dados.map((d,i)=>{const bwi=Math.min(46,bw*0.62);const neg=d.v<0;const top=neg?y(0):y(d.v);const h=Math.abs(y(d.v)-y(0));return <g key={d.m}>
+        <rect x={cx(i)-bwi/2} y={top} width={bwi} height={Math.max(d.v?1:0,h)} fill={neg?(corNeg||cor):cor} rx="3"/>
+        {d.v!==0&&<text x={cx(i)} y={neg?top+h+fv+3:top-5} textAnchor="middle" fontSize={fv} fontWeight="600" fill={neg?(corNeg||cor):C.cafe} fontFamily="Poppins,sans-serif">{num(d.v)}</text>}
+      </g>;})}
+      {tipo==="linha"&&<><path d={linha("v")} fill="none" stroke={cor} strokeWidth="2.5" strokeLinejoin="round"/>
+        {dados.map((d,i)=><g key={d.m}><circle cx={cx(i)} cy={y(d.v)} r="4.5" fill={cor} stroke="#fff" strokeWidth="1.5"/>
+          <text x={cx(i)} y={y(d.v)-9} textAnchor="middle" fontSize={fv} fontWeight="600" fill={d.v<0?C.vermelho:C.cafe} fontFamily="Poppins,sans-serif">{num(d.v)}</text></g>)}</>}
+      {tipo==="duas"&&<><path d={linha("v2")} fill="none" stroke={cor2} strokeWidth="2.5" strokeDasharray="6 5"/>
+        <path d={linha("v")} fill="none" stroke={cor} strokeWidth="2.5" strokeLinejoin="round"/>
+        {dados.map((d,i)=><g key={d.m}><circle cx={cx(i)} cy={y(d.v)} r="4" fill={cor} stroke="#fff" strokeWidth="1.5"/>
+          <text x={cx(i)} y={y(d.v)-9} textAnchor="middle" fontSize={fv} fontWeight="600" fill={C.cafe} fontFamily="Poppins,sans-serif">{num(d.v)}</text></g>)}</>}
+      {dados.map((d,i)=><text key={d.m} x={cx(i)} y={H-8} textAnchor="middle" fontSize={fs} fill={C.oliva} fontFamily="Poppins,sans-serif">{estreito?ml(d.m)[0]:ml(d.m)}</text>)}
+    </svg>}
+  </div>;
+};
 const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],personalDespesas=[],config={},setConfig}) => {
   const [cofreCfg,setCofreCfg]=useState(false);
   const [per,setPer]=useState("geral");
@@ -15625,176 +15708,165 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
         const dv=divCfgDe(config);
         const salvarDiv=(novo)=>{if(setConfig)setConfig(prev=>({...prev,divisaoReceitas:novo}));};
         const contasCofre=(contas||[]).filter(c=>c&&c.tipo!=="Cartão de crédito");
-        const idsDe=(k)=>new Set(dv.contas[k]||[]);
+        const idsCaixa=new Set(contasCofre.map(c=>c.id));
         const todosCofres=new Set(DIV_PARTES.flatMap(pt=>dv.contas[pt.k]||[]));
-        // o que entrou dos negócios no período (Consultoria, Artesanato, Obras) — já recebido; Pessoal e transferências ficam fora
-        const origemDe=(t)=>{
-          const nome=String(t.desc||"").split("←")[1];
-          const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
-          if(c)return c.id;
-          const par=(finance||[]).find(x=>x&&x.isTransferencia&&x.type==="despesa"&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
-          return par?par.contaId:"";
-        };
-        const destinoDe=(t)=>{
-          const nome=String(t.desc||"").split("→")[1];
-          const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
-          if(c)return c.id;
-          const par=(finance||[]).find(x=>x&&x.isTransferencia&&x.type==="receita"&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
-          return par?par.contaId:"";
-        };
-        const calcDiv=(inP)=>{
-        const lancP=(finance||[]).filter(f=>f&&!f.isTransferencia&&inP(f));
-        const entrou=lancP.filter(f=>f.type==="receita"&&f.pago&&(f.tipoNegocio||"Artesanato")!=="Pessoal").reduce((a,f)=>a+vef(f),0);
-        // transferências de outras contas PARA o cofre (entre cofres não conta duas vezes)
-        const transfs=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="receita"&&inP(f));
-        const partes=DIV_PARTES.map(pt=>{
-          const ids=idsDe(pt.k);
-          const lista=transfs.filter(t=>ids.has(t.contaId)&&!ids.has(origemDe(t)));
-          const deFora=lista.filter(t=>!todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
-          const remIn=lista.filter(t=>todosCofres.has(origemDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
-          // remanejado deste cofre para o cofre de OUTRA parte (sai daqui; já conta lá)
-          const saidas=(finance||[]).filter(f=>f&&f.isTransferencia&&f.type==="despesa"&&inP(f)&&ids.has(f.contaId)&&(()=>{const d=destinoDe(f);return d&&todosCofres.has(d)&&!ids.has(d);})());
-          const remOut=saidas.reduce((a,t)=>a+Number(t.value||0),0);
-          const enviado=deFora+remIn-remOut;
-          const pctRef=Number(dv.pct[pt.k])||0;
-          const ref=Math.round(entrou*pctRef)/100;
-          const saldo=(contas||[]).filter(c=>ids.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
-          return{...pt,ids,enviado,deFora,remIn,remOut,pctRef,ref,pctReal:entrou>0?enviado/entrou*100:0,dif:enviado-ref,saldo,qtd:lista.length};
-        });
-        const naoSeparado=entrou-partes.reduce((a,x)=>a+x.deFora,0);
-        // gasto pessoal = despesas marcadas como Pessoal e já pagas no período (de qualquer conta) — comparado com a margem "Para você"
-        const gastoPessoal=lancP.filter(f=>f.type==="despesa"&&f.pago&&(f.tipoNegocio||"Artesanato")==="Pessoal").reduce((a,f)=>a+vef(f),0);
-        const temMov=entrou>0||gastoPessoal>0||partes.some(x=>x.qtd>0||x.remOut>0);
-        return{entrou,partes,naoSeparado,gastoPessoal,temMov};
-        };
-        const {entrou,partes,naoSeparado,gastoPessoal}=calcDiv(inPerFin);
-        // Ano / Geral: tabela mês a mês (somar tudo num número só confunde)
-        const modoTabela=per==="ano"||per==="geral";
-        const mesDe=(f)=>String((f.pago?(f.dataPagamento||f.date):(f.dataVencimento||f.date))||"").slice(0,7);
-        const mesesTab=(()=>{
-          if(!modoTabela)return[];
-          const hm=pjMesHoje();
-          if(per==="ano"){const fim=String(ano)===hm.slice(0,4)?hm:`${ano}-12`;return pjMesesEntre(`${ano}-01`,fim);}
-          const ini=(finance||[]).filter(f=>f&&f.pago&&((f.type==="receita"&&!f.isTransferencia&&(f.tipoNegocio||"Artesanato")!=="Pessoal")||(f.isTransferencia&&todosCofres.has(f.contaId)))).map(mesDe).filter(m=>/^\d{4}-\d{2}$/.test(m)).sort()[0];
-          return ini?pjMesesEntre(ini<hm?ini:hm,hm):[];
-        })();
-        const linhasTab=mesesTab.map(m=>({m,...calcDiv(f=>mesDe(f)===m)})).filter(l=>l.temMov).reverse();
         const somaPct=DIV_PARTES.reduce((a,pt)=>a+(Number(dv.pct[pt.k])||0),0);
-        const semCofre=DIV_PARTES.every(pt=>!(dv.contas[pt.k]||[]).length);
-        return <Card style={{marginBottom:14}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap",marginBottom:4}}>
-            <h3 style={{fontSize:14}}>Divisão das receitas {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
-            <Btn sm v="ghost" onClick={()=>setCofreCfg(v=>!v)}>{cofreCfg?"Fechar ajustes":"⚙ Cofres e percentuais"}</Btn>
-          </div>
-          <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:12}}>Sua referência: {DIV_PARTES.map(pt=>`${dv.pct[pt.k]}% ${pt.l.toLowerCase()}`).join(" · ")}. Aqui é só o resumo das transferências que você fez para os cofres — nada é dividido automaticamente.</div>
-
-          {cofreCfg&&<div style={{background:C.linho,borderRadius:8,padding:12,marginBottom:12}}>
-            <div style={{fontSize:11,color:C.cafe,marginBottom:8}}>Marque qual conta (cofre) é de cada parte. Os cofres precisam estar cadastrados em <b>Financeiro → Contas Bancárias</b>.</div>
-            <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-              {DIV_PARTES.map(pt=>(
-                <div key={pt.k} style={{flex:"1 1 200px",background:C.branco,borderRadius:6,padding:10,borderTop:`3px solid ${pt.cor}`}}>
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-                    <b style={{fontSize:12,color:pt.cor}}>{pt.ic} {pt.l}</b>
-                    <span style={{fontSize:11}}><input type="number" value={dv.pct[pt.k]} onChange={e=>salvarDiv({...dv,pct:{...dv.pct,[pt.k]:e.target.value===""?"":Number(e.target.value)}})} style={{width:52,fontSize:12,padding:"2px 4px",border:`1px solid ${C.areia}`,borderRadius:4,textAlign:"right"}}/> %</span>
-                  </div>
-                  {contasCofre.length===0&&<div style={{fontSize:10,color:C.oliva}}>Nenhuma conta cadastrada.</div>}
-                  {contasCofre.map(c=>{const marcado=(dv.contas[pt.k]||[]).includes(c.id);const outra=!marcado&&todosCofres.has(c.id);return(
-                    <label key={c.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:outra?C.oliva:C.cafe,padding:"2px 0",cursor:outra?"not-allowed":"pointer",opacity:outra?0.5:1}}>
-                      <input type="checkbox" checked={marcado} disabled={outra} onChange={()=>salvarDiv({...dv,contas:{...dv.contas,[pt.k]:marcado?(dv.contas[pt.k]||[]).filter(x=>x!==c.id):[...(dv.contas[pt.k]||[]),c.id]}})}/>
-                      {c.nome}{c.tipo?<span style={{color:C.oliva}}> · {c.tipo}</span>:""}
-                    </label>);})}
-                </div>
-              ))}
+        // cofres = contas marcadas como cofre + contas do tipo Poupança/Investimentos
+        const cofres=contasCofre.filter(c=>todosCofres.has(c.id)||c.tipo==="Poupança"||c.tipo==="Investimentos");
+        const idsCofres=new Set(cofres.map(c=>c.id));
+        const idsInv=new Set((dv.contas.investimentos||[]).length?dv.contas.investimentos:contasCofre.filter(c=>c.tipo==="Investimentos").map(c=>c.id));
+        // conta do outro lado de uma transferência
+        const ladoDe=(t)=>{
+          if(t.transfId){const p=(finance||[]).find(x=>x&&x.transfId===t.transfId&&x.id!==t.id);if(p)return p.contaId||"";}
+          const nome=String(t.desc||"").split(t.type==="receita"?"←":"→")[1];
+          const c=nome?(contas||[]).find(x=>x&&String(x.nome||"").trim()===nome.trim()):null;
+          if(c)return c.id;
+          const p=(finance||[]).find(x=>x&&x.isTransferencia&&x.type!==t.type&&x.date===t.date&&Number(x.value)===Number(t.value)&&x.contaId!==t.contaId);
+          return p?p.contaId:"";
+        };
+        // movimentos que mexem no saldo das contas (já pagos/recebidos, com conta)
+        const dMov=f=>String((f.isTransferencia?f.date:(f.dataPagamento||f.date))||"");
+        const valMov=f=>(f.type==="receita"?1:-1)*(f.isTransferencia?Number(f.value)||0:vef(f));
+        const movs=(finance||[]).filter(f=>f&&f.pago&&f.contaId);
+        const fimMes=m=>m+"-31";
+        // ── meses do balanço ──
+        const hm=today.slice(0,7);
+        const mesesB=(()=>{
+          if(per==="ano"){const fim=ano===hm.slice(0,4)?hm:`${ano}-12`;return pjMesesEntre(`${ano}-01`,fim);}
+          const ref=per==="mes"&&mes<=hm?mes:hm;const [y,mo]=ref.split("-").map(Number);const d=new Date(y,mo-12,1);
+          return pjMesesEntre(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`,ref);
+        })();
+        const dataFin=f=>(f.pago?(f.dataPagamento||f.date):(f.dataVencimento||f.date))||"";
+        const saldoCaixaHoje=contasCofre.reduce((a,c)=>a+Number(c.saldo||0),0);
+        const saldoFimDe=(m,ids)=>{const hojeS=(contas||[]).filter(c=>ids.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
+          return hojeS-movs.filter(f=>ids.has(f.contaId)&&dMov(f)>fimMes(m)).reduce((a,f)=>a+valMov(f),0);};
+        const balanco=mesesB.map(m=>{
+          const doMes=(finance||[]).filter(f=>f&&!f.isTransferencia&&dataFin(f).startsWith(m));
+          const rec=doMes.filter(f=>f.type==="receita"&&!ehRetirada(f)).reduce((a,f)=>a+vef(f),0);
+          const desp=doMes.filter(f=>f.type==="despesa").reduce((a,f)=>a+vef(f),0);
+          return {m,rec,desp,res:rec-desp,caixa:saldoFimDe(m,idsCaixa)};
+        });
+        // ── investimentos: meta (% do que entrou dos negócios) x investido (transferido para os cofres de investimento) ──
+        const pctInv=Number(dv.pct.investimentos)||0;
+        const invMes=mesesB.map(m=>{
+          const entrou=(finance||[]).filter(f=>f&&!f.isTransferencia&&f.type==="receita"&&f.pago&&(f.tipoNegocio||"Artesanato")!=="Pessoal"&&!ehRetirada(f)&&String(f.dataPagamento||f.date||"").startsWith(m)).reduce((a,f)=>a+vef(f),0);
+          const tr=movs.filter(f=>f.isTransferencia&&dMov(f).startsWith(m));
+          const entrouInv=tr.filter(t=>t.type==="receita"&&idsInv.has(t.contaId)&&!idsInv.has(ladoDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
+          const saiuInv=tr.filter(t=>t.type==="despesa"&&idsInv.has(t.contaId)&&!idsInv.has(ladoDe(t))).reduce((a,t)=>a+Number(t.value||0),0);
+          return {m,meta:Math.round(entrou*pctInv)/100,investido:entrouInv-saiuInv};
+        });
+        let acM=0,acI=0;invMes.forEach(x=>{acM+=x.meta;acI+=x.investido;x.acMeta=acM;x.acInv=acI;});
+        const pctAting=acM>0?Math.round(acI/acM*100):0;
+        const saldoInvHoje=(contas||[]).filter(c=>idsInv.has(c.id)).reduce((a,c)=>a+Number(c.saldo||0),0);
+        // ── poupança por cofre, no período do filtro ──
+        const noPer=f=>{const d=dMov(f);if(per==="dia")return d===today;if(per==="mes")return d.startsWith(mes);if(per==="ano")return d.startsWith(ano);return true;};
+        const porCofre=cofres.map(c=>{
+          const ms=movs.filter(f=>f.contaId===c.id&&noPer(f));
+          const poupou=ms.filter(f=>valMov(f)>0).reduce((a,f)=>a+valMov(f),0);
+          const retirou=ms.filter(f=>valMov(f)<0).reduce((a,f)=>a-valMov(f),0);
+          return {c,poupou,retirou,sobrou:poupou-retirou,saldo:Number(c.saldo||0)};
+        });
+        // total dos cofres mês a mês (movimento entre dois cofres não conta)
+        const entreCofres=f=>f.isTransferencia&&idsCofres.has(ladoDe(f));
+        const poupMes=mesesB.map(m=>{
+          const ms=movs.filter(f=>idsCofres.has(f.contaId)&&!entreCofres(f)&&dMov(f).startsWith(m));
+          const poupou=ms.filter(f=>valMov(f)>0).reduce((a,f)=>a+valMov(f),0);
+          const retirou=ms.filter(f=>valMov(f)<0).reduce((a,f)=>a-valMov(f),0);
+          return {m,poupou,retirou,sobrou:poupou-retirou,acumulado:saldoFimDe(m,idsCofres)};
+        }).filter(x=>x.poupou||x.retirou);
+        const totC={poupou:porCofre.reduce((a,x)=>a+x.poupou,0),retirou:porCofre.reduce((a,x)=>a+x.retirou,0),saldo:porCofre.reduce((a,x)=>a+x.saldo,0)};
+        const tituloPer=per==="ano"?`ano de ${ano}`:`últimos ${mesesB.length} meses`;
+        const th={textAlign:"right",padding:"7px 10px",fontSize:11,color:C.oliva,fontWeight:600,whiteSpace:"nowrap"};
+        const td={textAlign:"right",padding:"7px 10px",whiteSpace:"nowrap"};
+        return <>
+          <Card style={{marginBottom:14}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",flexWrap:"wrap",gap:6,marginBottom:4}}>
+              <h3 style={{fontSize:15}}>Balanço financeiro</h3>
+              <span style={{fontSize:11,color:C.oliva}}>{tituloPer}</span>
             </div>
-            {Math.round(somaPct)!==100&&<div style={{fontSize:11,color:C.vermelho,marginTop:8}}>⚠ Os percentuais somam {somaPct}% — o normal é somar 100%.</div>}
-          </div>}
+            <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:14}}>Mês a mês. O saldo de caixa é o que havia nas contas (sem cartões) no fim de cada mês, calculado a partir do saldo de hoje.</div>
+            <RelBalGrafico titulo="Saldo de caixa" tipo="linha" cor={C.cafe} dados={balanco.map(b=>({m:b.m,v:b.caixa}))}/>
+            <RelBalGrafico titulo="Receita" tipo="barra" cor={C.dourado} dados={balanco.map(b=>({m:b.m,v:b.rec}))}/>
+            <RelBalGrafico titulo="Resultado líquido" tipo="barra" cor={C.verde} corNeg={C.vermelho} dados={balanco.map(b=>({m:b.m,v:b.res}))} nota="receita − despesas do mês (inclui as despesas Pessoais)"/>
+          </Card>
 
-          {semCofre?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Para ver o resumo, clique em <b>⚙ Cofres e percentuais</b> e marque qual conta é o cofre de cada parte.</div>:modoTabela?<>
-            <div style={{fontSize:11,color:C.oliva,marginBottom:8}}>Mês a mês ({per==="ano"?`ano de ${ano}`:"todo o histórico"}). Cada % é sobre o que entrou naquele mês. Para ver os detalhes de um mês, use o filtro <b>Mês</b>.</div>
-            {linhasTab.length===0?<div style={{fontSize:12,color:C.oliva,padding:"8px 0"}}>Nenhum movimento no período.</div>:
-            <div style={{overflowX:"auto"}}>
-              <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,color:C.cafe}}>
-                <thead><tr style={{background:C.linho}}>
-                  <th style={{textAlign:"left",padding:"6px 8px"}}>Mês</th>
-                  <th style={{textAlign:"right",padding:"6px 8px"}}>Entrou</th>
-                  {DIV_PARTES.map(pt=><th key={pt.k} style={{textAlign:"right",padding:"6px 8px",color:pt.cor}}>{pt.ic} {pt.l}<div style={{fontWeight:400,fontSize:9,color:C.oliva}}>ref. {dv.pct[pt.k]}%</div></th>)}
-                  <th style={{textAlign:"right",padding:"6px 8px"}}>Gasto pessoal<div style={{fontWeight:400,fontSize:9,color:C.oliva}}>x margem {dv.pct.voce}%</div></th>
-                  <th style={{textAlign:"right",padding:"6px 8px"}}>Não separado</th>
-                </tr></thead>
-                <tbody>
-                  {linhasTab.map(l=>{const margem=Math.round(l.entrou*(Number(dv.pct.voce)||0))/100;const sobra=margem-l.gastoPessoal;return(
-                  <tr key={l.m} style={{borderTop:`1px solid ${C.linho}`}}>
-                    <td style={{padding:"6px 8px",fontWeight:600}}>{pjMesTxt(l.m)}</td>
-                    <td style={{textAlign:"right",padding:"6px 8px",fontWeight:600}}>{fmtBRL(l.entrou)}</td>
-                    {l.partes.map(x=>{const perto=l.entrou>0&&Math.abs(x.pctReal-x.pctRef)<=3;return(
-                      <td key={x.k} style={{textAlign:"right",padding:"6px 8px"}}>
-                        <div>{fmtBRL(x.enviado)}</div>
-                        <div style={{fontSize:10,fontWeight:700,color:l.entrou>0?(perto?"#2E6B2E":x.enviado<0?C.vermelho:C.oliva):C.oliva}}>{l.entrou>0?`${Math.round(x.pctReal)}%`:"—"}</div>
-                      </td>);})}
-                    <td style={{textAlign:"right",padding:"6px 8px"}}>
-                      <div>{fmtBRL(l.gastoPessoal)}</div>
-                      <div style={{fontSize:10,fontWeight:700,color:sobra>=0?"#2E6B2E":C.vermelho}}>{sobra>=0?`cabe ${fmtBRL(sobra)}`:`passou ${fmtBRL(-sobra)}`}</div>
-                    </td>
-                    <td style={{textAlign:"right",padding:"6px 8px",color:C.oliva}}>{fmtBRL(l.naoSeparado)}</td>
-                  </tr>);})}
-                  {linhasTab.length>1&&(()=>{const tE=linhasTab.reduce((a,l)=>a+l.entrou,0);const tG=linhasTab.reduce((a,l)=>a+l.gastoPessoal,0);const mT=Math.round(tE*(Number(dv.pct.voce)||0))/100;return(
-                  <tr style={{borderTop:`2px solid ${C.areia}`,background:"#FBF8F3",fontWeight:700}}>
-                    <td style={{padding:"6px 8px"}}>Total</td>
-                    <td style={{textAlign:"right",padding:"6px 8px"}}>{fmtBRL(tE)}</td>
-                    {DIV_PARTES.map((pt,i)=>{const tv=linhasTab.reduce((a,l)=>a+l.partes[i].enviado,0);return <td key={pt.k} style={{textAlign:"right",padding:"6px 8px"}}><div>{fmtBRL(tv)}</div><div style={{fontSize:10,color:C.oliva}}>{tE>0?`${Math.round(tv/tE*100)}%`:"—"}</div></td>;})}
-                    <td style={{textAlign:"right",padding:"6px 8px"}}><div>{fmtBRL(tG)}</div><div style={{fontSize:10,color:mT-tG>=0?"#2E6B2E":C.vermelho}}>{mT-tG>=0?`cabe ${fmtBRL(mT-tG)}`:`passou ${fmtBRL(tG-mT)}`}</div></td>
-                    <td style={{textAlign:"right",padding:"6px 8px"}}>{fmtBRL(linhasTab.reduce((a,l)=>a+l.naoSeparado,0))}</td>
-                  </tr>);})()}
-                </tbody>
-              </table>
+          <Card style={{marginBottom:14}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexWrap:"wrap",gap:8,marginBottom:4}}>
+              <h3 style={{fontSize:15}}>Investimentos — meta x investido</h3>
+              <Btn sm v="ghost" onClick={()=>setCofreCfg(v=>!v)}>{cofreCfg?"Fechar ajustes":"⚙ Cofres e metas"}</Btn>
+            </div>
+            <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:12}}>Meta = {pctInv}% do que entrou dos negócios em cada mês · Investido = o que você transferiu para os cofres de investimento (menos o que tirou deles) · {tituloPer}</div>
+            {cofreCfg&&<div style={{background:C.linho,borderRadius:8,padding:12,marginBottom:12}}>
+              <div style={{fontSize:11,color:C.cafe,marginBottom:8}}>Marque qual conta é cofre de cada parte e ajuste os percentuais. Contas do tipo <b>Poupança</b> ou <b>Investimentos</b> já entram como cofre sozinhas. Os cofres precisam estar cadastrados em <b>Financeiro → Contas Bancárias</b>.</div>
+              <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                {DIV_PARTES.map(pt=>(
+                  <div key={pt.k} style={{flex:"1 1 200px",background:C.branco,borderRadius:6,padding:10,borderTop:`3px solid ${pt.cor}`}}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                      <b style={{fontSize:12,color:pt.cor}}>{pt.ic} {pt.l}</b>
+                      <span style={{fontSize:11}}><input type="number" value={dv.pct[pt.k]} onChange={e=>salvarDiv({...dv,pct:{...dv.pct,[pt.k]:e.target.value===""?"":Number(e.target.value)}})} style={{width:52,fontSize:12,padding:"2px 4px",border:`1px solid ${C.areia}`,borderRadius:4}}/> %</span>
+                    </div>
+                    {contasCofre.length===0&&<div style={{fontSize:10,color:C.oliva}}>Nenhuma conta cadastrada.</div>}
+                    {contasCofre.map(c=>{const marcado=(dv.contas[pt.k]||[]).includes(c.id);const outra=!marcado&&todosCofres.has(c.id);return(
+                      <label key={c.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:outra?C.oliva:C.cafe,padding:"2px 0",cursor:outra?"not-allowed":"pointer",opacity:outra?0.5:1}}>
+                        <input type="checkbox" checked={marcado} disabled={outra} onChange={()=>salvarDiv({...dv,contas:{...dv.contas,[pt.k]:marcado?(dv.contas[pt.k]||[]).filter(x=>x!==c.id):[...(dv.contas[pt.k]||[]),c.id]}})}/>
+                        {c.nome}{c.tipo?<span style={{color:C.oliva}}> · {c.tipo}</span>:""}
+                      </label>);})}
+                  </div>
+                ))}
+              </div>
+              {Math.round(somaPct)!==100&&<div style={{fontSize:11,color:C.vermelho,marginTop:8}}>⚠ Os percentuais somam {somaPct}% — o normal é somar 100%.</div>}
             </div>}
-            <div style={{fontSize:10,color:C.oliva,marginTop:8}}>Saldo hoje nos cofres: {DIV_PARTES.map((pt,i)=><span key={pt.k}>{i?" · ":""}{pt.l} <b style={{color:C.cafe}}>{fmtBRL(partes[i].saldo)}</b></span>)}</div>
-          </>:<>
-          <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 0 10px"}}><span style={{color:C.oliva}}>Entrou dos negócios (recebido)</span><b>{fmtBRL(entrou)}</b></div>
-          <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-            {partes.map(x=>{const perto=Math.abs(x.pctReal-x.pctRef)<=3;return(
-              <div key={x.k} style={{flex:"1 1 200px",border:`1px solid ${C.areia}`,borderLeft:`4px solid ${x.cor}`,borderRadius:8,padding:"10px 12px"}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
-                  <b style={{fontSize:12,color:x.cor,textTransform:"uppercase",letterSpacing:"0.5px"}}>{x.ic} {x.l}</b>
-                  <span style={{fontSize:16,fontFamily:"'Playfair Display',serif",fontWeight:700,color:entrou>0?(perto?"#2E6B2E":C.cafe):C.oliva}}>{entrou>0?`${Math.round(x.pctReal)}%`:"—"}</span>
-                </div>
-                <div style={{fontSize:10,color:C.oliva,textAlign:"right",marginTop:-2}}>referência {x.pctRef}%</div>
-                <div style={{height:6,background:C.linho,borderRadius:3,overflow:"hidden",margin:"6px 0",position:"relative"}}>
-                  <div style={{height:"100%",width:`${Math.max(0,Math.min(100,x.pctReal))}%`,background:x.cor}}/>
-                  <div style={{position:"absolute",top:0,bottom:0,left:`${Math.min(100,x.pctRef)}%`,width:2,background:C.cafe}}/>
-                </div>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Transferido</span><b>{fmtBRL(x.enviado)}</b></div>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0"}}><span style={{color:C.oliva}}>Pela referência</span><span>{fmtBRL(x.ref)}</span></div>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"2px 0",color:Math.abs(x.dif)<1?C.oliva:x.dif>0?"#2E6B2E":C.vermelho}}><span>{Math.abs(x.dif)<1?"Na referência":x.dif>0?"Acima da referência":"Abaixo da referência"}</span><span>{Math.abs(x.dif)<1?"":fmtBRL(Math.abs(x.dif))}</span></div>
-                {x.k==="voce"&&(()=>{
-                  const sobra=x.ref-gastoPessoal;
-                  const pctG=entrou>0?gastoPessoal/entrou*100:0;
-                  return <div style={{marginTop:6,padding:"6px 8px",background:sobra>=0?"#EEF4EA":"#FBEAEA",borderRadius:6}}>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"1px 0"}}><span style={{color:C.cafe,fontWeight:600}}>Gasto pessoal no período</span><b>{fmtBRL(gastoPessoal)}</b></div>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:11,padding:"1px 0",color:C.oliva}}><span>Margem ({x.pctRef}% do que entrou)</span><span>{fmtBRL(x.ref)}</span></div>
-                    <div style={{height:5,background:"rgba(0,0,0,0.06)",borderRadius:3,overflow:"hidden",margin:"4px 0",position:"relative"}}>
-                      <div style={{height:"100%",width:`${x.ref>0?Math.min(100,gastoPessoal/x.ref*100):(gastoPessoal>0?100:0)}%`,background:sobra>=0?"#4A7A3A":C.vermelho}}/>
+            {idsInv.size===0?<div style={{fontSize:12,color:C.oliva,padding:"6px 0"}}>Nenhum cofre de investimento ainda. Clique em <b>⚙ Cofres e metas</b> e marque a conta de investimentos (ou cadastre uma conta do tipo <b>Investimentos</b>).</div>:<>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",gap:10,marginBottom:12}}>
+                {[["Meta no período",fmtBRL(acM),C.oliva],["Investido no período",fmtBRL(acI),acI>=acM?C.verde:C.cafe],["Atingido",`${pctAting}%`,pctAting>=100?C.verde:pctAting>=60?C.dourado:C.vermelho],["Saldo investido hoje",fmtBRL(saldoInvHoje),"#4A5E32"]].map(([l,v,c])=>(
+                  <div key={l} style={{background:C.linho,borderRadius:10,padding:"10px 14px"}}><div style={{fontSize:10.5,color:C.oliva,textTransform:"uppercase",letterSpacing:"0.6px",fontWeight:600}}>{l}</div><div style={{fontSize:20,fontWeight:700,color:c,marginTop:2}}>{v}</div></div>
+                ))}
+              </div>
+              <div style={{height:10,background:C.linho,borderRadius:6,overflow:"hidden",marginBottom:14}}><div style={{width:`${Math.min(100,pctAting)}%`,height:"100%",background:pctAting>=100?C.verde:"#4A5E32",borderRadius:6}}/></div>
+              <RelBalGrafico titulo="Evolução acumulada" tipo="duas" cor="#4A5E32" cor2={C.areia} dados={invMes.map(x=>({m:x.m,v:x.acInv,v2:x.acMeta}))} legenda={["Investido (acumulado)","Meta (acumulada)"]}/>
+            </>}
+          </Card>
+
+          <Card style={{marginBottom:14}}>
+            <h3 style={{fontSize:15,marginBottom:4}}>Poupança — cofres</h3>
+            <div style={{fontSize:11,color:C.oliva,fontStyle:"italic",marginBottom:12}}>O que entrou (poupou), o que saiu (retirou) e o que sobrou em cada cofre {per!=="geral"?`— ${PER_LABELS[per].toLowerCase()}`:""}. O acumulado é o saldo real de hoje.</div>
+            {cofres.length===0?<div style={{fontSize:12,color:C.oliva,padding:"6px 0"}}>Nenhum cofre ainda. Cadastre contas do tipo <b>Poupança</b> ou <b>Investimentos</b>, ou marque seus cofres em <b>⚙ Cofres e metas</b> (no quadro de Investimentos).</div>:<>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",gap:10,marginBottom:14}}>
+                {porCofre.map(x=>(
+                  <div key={x.c.id} style={{border:`1px solid ${C.areia}`,borderRadius:10,padding:"12px 14px",background:C.branco}}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:6}}>
+                      <b style={{fontSize:13,color:C.cafe}}>{x.c.nome}</b><span style={{fontSize:10,color:C.oliva}}>{x.c.tipo||""}</span>
                     </div>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:11,fontWeight:700,color:sobra>=0?"#2E6B2E":C.vermelho}}>
-                      <span>{sobra>=0?"Ainda cabe na margem":"Passou da margem"}</span><span>{fmtBRL(Math.abs(sobra))}</span>
-                    </div>
-                    <div style={{fontSize:10,color:C.oliva,marginTop:2}}>{entrou>0?`Gasto pessoal = ${Math.round(pctG)}% do que entrou. `:""}Conta as despesas com a frente Pessoal já pagas, de qualquer conta.</div>
-                  </div>;
-                })()}
-                {(x.remIn>0||x.remOut>0)&&<div style={{fontSize:10,color:C.oliva,marginTop:2,lineHeight:1.5}}>
-                  De outras contas: {fmtBRL(x.deFora)}{x.remIn>0?<> · veio de outro cofre: +{fmtBRL(x.remIn)}</>:null}{x.remOut>0?<> · foi para outro cofre: −{fmtBRL(x.remOut)}</>:null}
-                </div>}
-                {x.enviado<0&&<div style={{fontSize:10,color:C.vermelho,marginTop:3,lineHeight:1.4,background:"#FBEAEA",borderRadius:4,padding:"4px 6px"}}>⚠ Saiu mais deste cofre para os outros do que entrou nele. Se esta conta é onde caem os seus recebimentos (e não um cofre), desmarque-a em ⚙ Cofres e percentuais.</div>}
-                <div style={{fontSize:10,color:C.oliva,borderTop:`1px solid ${C.linho}`,marginTop:4,paddingTop:4}}>{x.qtd+(x.remOut>0?1:0)>0?`${x.qtd} entrada(s)${x.remOut>0?" e saída(s) para outros cofres":""}`:"Nenhuma transferência no período"} · saldo hoje no cofre: <b style={{color:C.cafe}}>{fmtBRL(x.saldo)}</b></div>
-                {x.ids.size===0&&<div style={{fontSize:10,color:C.vermelho,marginTop:2}}>Nenhum cofre marcado para esta parte.</div>}
-              </div>);})}
-          </div>
-          <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginTop:10,padding:"8px 10px",background:C.linho,borderRadius:6}}>
-            <span style={{color:C.oliva}}>{naoSeparado>=0?"Ainda não separado para os cofres (ficou na conta de entrada)":"Transferido a mais do que entrou no período (veio de saldo anterior)"}</span><b style={{color:C.cafe}}>{fmtBRL(Math.abs(naoSeparado))}</b>
-          </div>
-          <div style={{fontSize:10,color:C.oliva,marginTop:6,lineHeight:1.5}}>Transferido = o que entrou no cofre vindo de outra conta (Financeiro → Contas Bancárias → Transferir), pela data da transferência. Se você remanejar de um cofre para outro, o valor sai de um e entra no outro. Pagamentos feitos direto do cofre não diminuem o transferido. Receitas do Pessoal não entram no “Entrou”.</div>
-          </>}
-        </Card>;
+                    <div style={{fontSize:22,fontWeight:700,color:x.saldo>=0?"#4A5E32":C.vermelho,margin:"4px 0 8px"}}>{fmtBRL(x.saldo)}<span style={{fontSize:10,fontWeight:500,color:C.oliva,marginLeft:6}}>acumulado</span></div>
+                    {[["Poupou",x.poupou,C.verde],["Retirou",-x.retirou,C.vermelho],["Sobrou",x.sobrou,x.sobrou>=0?C.cafe:C.vermelho]].map(([l,v,c])=>(
+                      <div key={l} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"2px 0",borderTop:l==="Sobrou"?`1px solid ${C.linho}`:"none",fontWeight:l==="Sobrou"?700:400}}><span style={{color:C.oliva}}>{l}</span><span style={{color:c,fontWeight:600}}>{fmtBRL(v)}</span></div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              {poupMes.length>0&&<div style={{overflowX:"auto"}}>
+                <div style={{fontSize:12,fontWeight:600,color:C.cafe,marginBottom:6}}>Todos os cofres, mês a mês ({tituloPer})</div>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,color:C.cafe}}>
+                  <thead><tr style={{background:C.linho}}><th style={{...th,textAlign:"left"}}>Mês</th><th style={th}>Poupou</th><th style={th}>Retirou</th><th style={th}>Sobrou</th><th style={th}>Acumulado no fim do mês</th></tr></thead>
+                  <tbody>
+                    {poupMes.map(x=><tr key={x.m} style={{borderTop:`1px solid ${C.linho}`}}>
+                      <td style={{...td,textAlign:"left",fontWeight:600}}>{pjMesTxt(x.m)}</td>
+                      <td style={{...td,color:C.verde}}>{fmtBRL(x.poupou)}</td>
+                      <td style={{...td,color:C.vermelho}}>{fmtBRL(-x.retirou)}</td>
+                      <td style={{...td,fontWeight:700,color:x.sobrou>=0?C.cafe:C.vermelho}}>{fmtBRL(x.sobrou)}</td>
+                      <td style={{...td,color:C.oliva}}>{fmtBRL(x.acumulado)}</td>
+                    </tr>)}
+                    <tr style={{borderTop:`2px solid ${C.areia}`,background:"#F1F5EC",fontWeight:700}}>
+                      <td style={{...td,textAlign:"left"}} colSpan={4}>Acumulado real hoje (soma dos cofres)</td>
+                      <td style={{...td,color:"#4A5E32",fontSize:14}}>{fmtBRL(totC.saldo)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style={{fontSize:10.5,color:C.oliva,marginTop:6}}>Transferências de um cofre para outro não contam como poupado nem retirado no total.</div>
+              </div>}
+            </>}
+          </Card>
+        </>;
       })()}
 
       <Card style={{marginBottom:14}}>
@@ -15846,7 +15918,7 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
         {Object.keys(origens).length>0&&<Card style={{flex:1,minWidth:220}}>
           <h3 style={{fontSize:14,marginBottom:12}}>Como as clientes chegaram {per!=="geral"?`— ${PER_LABELS[per]}`:""}</h3>
           <div style={{marginBottom:14}}>
-            <PieChart data={Object.entries(origens).sort((a,b)=>b[1]-a[1]).map(([o,n],i)=>({label:o,value:n,color:[C.dourado,"#8A6D1F",CORES_OBRAS.primaria,"#B5455B","#6B7152","#2E3E6B"][i%6]}))}/>
+            <PieChart data={Object.entries(origens).sort((a,b)=>b[1]-a[1]).map(([o,n],i)=>({label:o,value:n,color:[C.dourado,"#8A6D1F",CORES_OBRAS.primaria,"#B5455B","#6B7152","#2E3E6B"][i%6]}))} fmtValue={v=>`${v} cliente${v===1?"":"s"}`}/>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10}}>
             {Object.entries(origens).sort((a,b)=>b[1]-a[1]).map(([o,n])=>(
@@ -15860,7 +15932,7 @@ const Reports = ({orders,products,finance,clients,contas=[],personalReceitas=[],
         {Object.keys(porSegmento).length>0&&<Card style={{flex:1,minWidth:220}}>
           <h3 style={{fontSize:14,marginBottom:12}}>Clientes por frente de negócio</h3>
           <div style={{marginBottom:14}}>
-            <PieChart data={Object.entries(porSegmento).sort((a,b)=>b[1]-a[1]).map(([s,n],i)=>({label:s,value:n,color:[C.dourado,"#8A6D1F",CORES_OBRAS.primaria,"#B5455B","#6B7152","#2E3E6B"][i%6]}))}/>
+            <PieChart data={Object.entries(porSegmento).sort((a,b)=>b[1]-a[1]).map(([s,n],i)=>({label:s,value:n,color:[C.dourado,"#8A6D1F",CORES_OBRAS.primaria,"#B5455B","#6B7152","#2E3E6B"][i%6]}))} fmtValue={v=>`${v} cliente${v===1?"":"s"}`}/>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10}}>
             {Object.entries(porSegmento).sort((a,b)=>b[1]-a[1]).map(([s,n])=>(
